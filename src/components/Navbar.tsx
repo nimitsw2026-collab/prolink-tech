@@ -1,13 +1,15 @@
 import { useEffect, useState } from 'react';
 import { User as FirebaseUser } from 'firebase/auth';
-import { LogIn, LogOut, ShieldCheck, User, Wrench } from 'lucide-react';
+import { LogIn, LogOut, ShieldCheck, User, UserCog, Wrench } from 'lucide-react';
 import { UserRole } from '../types';
 
 interface NavbarProps {
   activeRole: UserRole;
   user: FirebaseUser | null;
   isAdmin: boolean;
+  profileAvatarUrl?: string;
   onChangeRole: (role: UserRole) => void;
+  onOpenProfile: () => void;
   onOpenAuth: () => void;
   onSignOut: () => void;
   pendingCount: number;
@@ -17,16 +19,20 @@ export function Navbar({
   activeRole,
   user,
   isAdmin,
+  profileAvatarUrl,
   onChangeRole,
+  onOpenProfile,
   onOpenAuth,
   onSignOut,
   pendingCount,
 }: NavbarProps) {
   const [avatarFailed, setAvatarFailed] = useState(false);
 
+  const effectiveAvatar = profileAvatarUrl || user?.photoURL || '';
+
   useEffect(() => {
     setAvatarFailed(false);
-  }, [user?.photoURL]);
+  }, [effectiveAvatar]);
 
   const displayInitial = (user?.displayName || user?.email || 'U').trim().charAt(0).toUpperCase();
   const displayLabel = user?.displayName || user?.email || '';
@@ -106,26 +112,47 @@ export function Navbar({
         <div className="flex shrink-0 items-center gap-2 sm:gap-3">
           {user ? (
             <>
-              <div className="flex items-center gap-2">
-                {user.photoURL && !avatarFailed ? (
-                  <img
-                    src={user.photoURL}
-                    alt={displayLabel}
-                    referrerPolicy="no-referrer"
-                    onError={() => setAvatarFailed(true)}
-                    className="h-8 w-8 rounded-full border border-sky-300/60 object-cover shrink-0"
-                  />
-                ) : (
-                  <div
-                    className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-sky-500 text-xs font-bold text-white"
-                    aria-hidden="true"
-                  >
-                    {displayInitial}
-                  </div>
-                )}
-                <span className="hidden max-w-[160px] truncate text-xs font-medium text-blue-100 lg:inline">
-                  {user.email}
-                </span>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={onOpenProfile}
+                  title="จัดการโปรไฟล์ของฉัน"
+                  className="flex items-center gap-2 rounded-lg px-1.5 py-1 transition-colors hover:bg-blue-800/80"
+                >
+                  {effectiveAvatar && !avatarFailed ? (
+                    <img
+                      src={effectiveAvatar}
+                      alt={displayLabel}
+                      referrerPolicy="no-referrer"
+                      onError={() => setAvatarFailed(true)}
+                      className="h-8 w-8 shrink-0 rounded-full border border-sky-300/60 object-cover"
+                    />
+                  ) : (
+                    <div
+                      className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-sky-500 text-xs font-bold text-white"
+                      aria-hidden="true"
+                    >
+                      {displayInitial}
+                    </div>
+                  )}
+                  <span className="hidden max-w-[150px] truncate text-xs font-medium text-blue-100 lg:inline">
+                    {user.email}
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={onOpenProfile}
+                  title="จัดการโปรไฟล์ของฉัน"
+                  aria-label="จัดการโปรไฟล์ของฉัน"
+                  className={`inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border transition-colors ${
+                    activeRole === 'technician'
+                      ? 'border-sky-300 bg-sky-500 text-white'
+                      : 'border-blue-400/50 bg-blue-800/70 text-blue-100 hover:bg-blue-700 hover:text-white'
+                  }`}
+                >
+                  <UserCog className="h-4 w-4" strokeWidth={2} />
+                </button>
               </div>
               <button
                 type="button"

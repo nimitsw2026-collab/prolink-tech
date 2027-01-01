@@ -537,6 +537,19 @@ export default function App() {
   };
 
   const pendingCount = isAdmin ? technicians.filter((t) => t.status === 'pending').length : 0;
+  const ownProfileAvatar = user
+    ? technicians.find((t) => t.ownerUid === user.uid && t.avatarUrl)?.avatarUrl || ''
+    : '';
+
+  const handleOpenMyProfile = () => {
+    if (!user) {
+      openAuthPrompt('กรุณาเข้าสู่ระบบเพื่อจัดการโปรไฟล์ของคุณ', 'technicianProfile');
+      return;
+    }
+    setTechDefaultTab('profile');
+    setActiveRole('technician');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
 
   return (
     <div className="flex min-h-screen flex-col bg-gray-50 text-slate-900">
@@ -544,7 +557,9 @@ export default function App() {
         activeRole={activeRole}
         user={user}
         isAdmin={isAdmin}
+        profileAvatarUrl={ownProfileAvatar}
         onChangeRole={handleChangeRole}
+        onOpenProfile={handleOpenMyProfile}
         onOpenAuth={() => openAuthPrompt(null, null)}
         onSignOut={handleSignOut}
         pendingCount={pendingCount}
