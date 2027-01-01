@@ -79,6 +79,7 @@ export default function App() {
   });
   const [dbError, setDbError] = useState<string | null>(null);
   const unsubApplicationsRef = useRef<(() => void) | null>(null);
+  const autoSeedAttemptedRef = useRef(false);
 
   // Modals & notifications
   const [isPostJobOpen, setIsPostJobOpen] = useState(false);
@@ -560,6 +561,11 @@ export default function App() {
     (sample) => !technicians.some((existing) => existing.id === sample.id)
   );
 
+  // Immediately show sample teams for the 4 new trades on the customer homepage until persisted in Firestore
+  const customerTechnicians = loadingMap.technicians
+    ? technicians
+    : [...technicians, ...missingNewCategorySamples];
+
   const handleAddSampleNewCategoryTechs = async () => {
     if (!isAdmin || !user) return;
     if (missingNewCategorySamples.length === 0) {
@@ -576,6 +582,11 @@ export default function App() {
         });
       });
       await batch.commit();
+      try {
+        window.localStorage.setItem('prolink_seeded_new_4_v1', '1');
+      } catch {
+        // Ignore storage errors in restricted browsing modes
+      }
       showToast(
         `เพิ่มทีมช่างตัวอย่าง ${missingNewCategorySamples.length} ทีม (Telephone, Fire Alarm, Solar Cell, LED & TV) เรียบร้อยแล้ว`
       );
@@ -584,6 +595,20 @@ export default function App() {
       showToast(getThaiFirestoreError(err), 'warning');
     }
   };
+
+  // Automatically persist the 4 missing sample teams to Firestore once when admin opens the app
+  useEffect(() => {
+    if (!authReady || !user || !isAdmin || loadingMap.technicians) return;
+    if (autoSeedAttemptedRef.current || missingNewCategorySamples.length === 0) return;
+    try {
+      if (window.localStorage.getItem('prolink_seeded_new_4_v1') === '1') return;
+    } catch {
+      // Proceed safely if localStorage is unavailable
+    }
+
+    autoSeedAttemptedRef.current = true;
+    void handleAddSampleNewCategoryTechs();
+  }, [authReady, user, isAdmin, loadingMap.technicians, missingNewCategorySamples.length]);
 
   const pendingCount = isAdmin ? technicians.filter((t) => t.status === 'pending').length : 0;
   const ownProfileAvatar = user
@@ -633,7 +658,7 @@ export default function App() {
 
         {activeRole === 'customer' && (
           <CustomerView
-            technicians={technicians}
+            technicians={customerTechnicians}
             jobs={jobs}
             applications={applications}
             selectedCategory={selectedCategory}
