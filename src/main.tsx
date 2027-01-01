@@ -4,7 +4,17 @@ import App from './App.tsx';
 import './index.css';
 
 if (import.meta.env.PROD) {
-  registerSW({immediate: true});
+  const updateSW = registerSW({
+    immediate: true,
+    onRegisteredSW(_swUrl, registration) {
+      if (registration) {
+        registration.update().catch(() => {});
+      }
+    },
+    onNeedRefresh() {
+      updateSW(true).catch(() => {});
+    },
+  });
 } else if ('serviceWorker' in navigator) {
   navigator.serviceWorker.getRegistrations().then((registrations) => {
     registrations.forEach((registration) => {

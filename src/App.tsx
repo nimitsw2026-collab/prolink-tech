@@ -79,7 +79,6 @@ export default function App() {
   });
   const [dbError, setDbError] = useState<string | null>(null);
   const unsubApplicationsRef = useRef<(() => void) | null>(null);
-  const autoSeedAttemptedRef = useRef(false);
 
   // Modals & notifications
   const [isPostJobOpen, setIsPostJobOpen] = useState(false);
@@ -573,42 +572,34 @@ export default function App() {
       return;
     }
     try {
-      const batch = writeBatch(db);
-      missingNewCategorySamples.forEach((sample) => {
+      for (const sample of missingNewCategorySamples) {
         const { id, ...data } = sample;
-        batch.set(doc(db, 'technicians', id), {
-          ...data,
-          ownerUid: user.uid,
-        });
-      });
-      await batch.commit();
-      try {
-        window.localStorage.setItem('prolink_seeded_new_4_v1', '1');
-      } catch {
-        // Ignore storage errors in restricted browsing modes
+        await setDoc(
+          doc(db, 'technicians', id),
+          stripUndefined({
+            ...data,
+            ownerUid: user.uid,
+          })
+        );
       }
       showToast(
         `เพิ่มทีมช่างตัวอย่าง ${missingNewCategorySamples.length} ทีม (Telephone, Fire Alarm, Solar Cell, LED & TV) เรียบร้อยแล้ว`
       );
     } catch (err) {
-      console.error('Error adding sample technicians:', err);
-      showToast(getThaiFirestoreError(err), 'warning');
+      const code =
+        typeof err === 'object' && err !== null && 'code' in err
+          ? String((err as { code: unknown }).code)
+          : '';
+      if (code === 'permission-denied') {
+        showToast(
+          'Firestore Rules ยังไม่อนุญาตให้เขียนข้อมูลใน collection "technicians" กรุณาอัปเดตและ Publish Rules ใน Firebase Console ก่อนกดอีกครั้ง',
+          'warning'
+        );
+      } else {
+        showToast(getThaiFirestoreError(err), 'warning');
+      }
     }
   };
-
-  // Automatically persist the 4 missing sample teams to Firestore once when admin opens the app
-  useEffect(() => {
-    if (!authReady || !user || !isAdmin || loadingMap.technicians) return;
-    if (autoSeedAttemptedRef.current || missingNewCategorySamples.length === 0) return;
-    try {
-      if (window.localStorage.getItem('prolink_seeded_new_4_v1') === '1') return;
-    } catch {
-      // Proceed safely if localStorage is unavailable
-    }
-
-    autoSeedAttemptedRef.current = true;
-    void handleAddSampleNewCategoryTechs();
-  }, [authReady, user, isAdmin, loadingMap.technicians, missingNewCategorySamples.length]);
 
   const pendingCount = isAdmin ? technicians.filter((t) => t.status === 'pending').length : 0;
   const ownProfileAvatar = user
