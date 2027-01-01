@@ -1,7 +1,6 @@
 import { useMemo, useState } from 'react';
 import {
   ArrowRight,
-  Briefcase,
   MapPin,
   Plus,
   RotateCcw,
@@ -101,39 +100,33 @@ export function CustomerView({
     <div>
       {/* Hero Section */}
       <section className="bg-blue-900 text-white">
-        <div className="mx-auto max-w-7xl px-4 py-12 sm:px-6 lg:px-8 lg:py-16">
-          <div className="grid grid-cols-1 items-stretch gap-10 lg:grid-cols-12">
-            <div className="flex flex-col justify-center lg:col-span-7">
-              <p className="text-sm font-medium text-sky-300">
-                5 สายงานหลัก: เน็ตเวิร์ค · กล้องวงจรปิด · คอมพิวเตอร์ · Access Control · ไฟฟ้า
+        <div className="mx-auto max-w-7xl px-4 pb-10 pt-7 sm:px-6 sm:pb-12 sm:pt-8 lg:px-8 lg:pb-12 lg:pt-9">
+          <div className="grid grid-cols-1 items-center gap-7 lg:grid-cols-12 lg:gap-10">
+            <div className="lg:col-span-7">
+              <p className="text-xs font-medium text-sky-300 sm:text-sm">
+                เน็ตเวิร์ค · กล้องวงจรปิด · คอมพิวเตอร์ · Access Control · ไฟฟ้า
               </p>
-              <h1 className="mt-3 text-balance text-3xl font-bold leading-tight tracking-tight text-white sm:text-4xl lg:text-5xl">
+              <h1 className="mt-2.5 text-balance text-2xl font-bold leading-tight tracking-tight text-white sm:text-3xl lg:text-[2.5rem]">
                 รวมช่างมืออาชีพและทีมช่าง ครบจบในที่เดียว
               </h1>
-              <p className="mt-4 max-w-xl text-base leading-relaxed text-blue-100">
-                ค้นหาช่างผู้เชี่ยวชาญรายบุคคลหรือทีมช่างขนาด 2-10 คน พร้อมดูตัวอย่างผลงานและติดต่อโดยตรง หรือลงประกาศงานเพื่อให้ช่างเสนอรับงานได้ทันที
+              <p className="mt-3 max-w-xl text-sm leading-relaxed text-blue-100 sm:text-base">
+                ค้นหาช่างรายบุคคลหรือทีมช่าง 2-10 คน ดูผลงานและติดต่อได้โดยตรง หรือโพสต์ประกาศเพื่อให้ช่างเสนองานทันที
               </p>
 
-              <div className="mt-7 flex flex-wrap items-center gap-3">
+              <div className="mt-5">
                 <button
                   type="button"
                   onClick={onOpenPostJob}
-                  className="inline-flex items-center gap-2 rounded-lg bg-sky-500 px-6 py-3 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-sky-400 whitespace-nowrap"
+                  className="inline-flex items-center gap-2 whitespace-nowrap rounded-xl bg-sky-500 px-6 py-3 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-sky-400"
                 >
                   <Plus className="h-4 w-4" strokeWidth={2.5} />
                   โพสต์ประกาศหาช่าง
                 </button>
-                <a
-                  href="#technician-directory"
-                  className="inline-flex items-center gap-2 rounded-lg border border-blue-400/50 bg-blue-800/50 px-5 py-3 text-sm font-medium text-white transition-colors hover:bg-blue-800 whitespace-nowrap"
-                >
-                  ดูรายชื่อช่างทั้งหมด
-                </a>
               </div>
             </div>
 
             <div className="lg:col-span-5">
-              <div className="relative h-64 overflow-hidden rounded-xl border border-blue-700/60 bg-blue-950 lg:h-full lg:min-h-[300px]">
+              <div className="relative h-44 overflow-hidden rounded-2xl bg-blue-950 shadow-lg shadow-blue-950/30 sm:h-48 lg:h-[212px]">
                 <SmartImage
                   src={IMAGE_ASSETS.heroTeam}
                   alt="ทีมช่างมืออาชีพ PROLINK-TECH กำลังตรวจสอบระบบเน็ตเวิร์คในสำนักงาน"
@@ -148,17 +141,17 @@ export function CustomerView({
 
       {/* Search & Filter Panel */}
       <section className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-        <div className="-mt-6 rounded-xl border border-gray-200 bg-white p-4 shadow-md sm:p-5">
-          <form onSubmit={handleSearch} className="grid grid-cols-1 gap-3 md:grid-cols-12">
+        <div className="-mt-6 rounded-2xl border border-gray-200/80 bg-white p-4 shadow-md shadow-slate-900/5 sm:p-6">
+          <form onSubmit={handleSearch} className="grid grid-cols-1 gap-3 md:grid-cols-12 md:items-center">
             <div className="relative md:col-span-5">
               <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" />
               <input
                 type="text"
                 value={searchInput}
                 onChange={(e) => setSearchInput(e.target.value)}
-                placeholder="ค้นหาทักษะ งานที่ต้องการ หรือจังหวัด/พื้นที่..."
+                placeholder="ค้นหาทักษะ งานที่ต้องการ หรือพื้นที่..."
                 aria-label="ค้นหาทักษะหรือพื้นที่"
-                className="w-full rounded-lg border border-gray-300 py-2.5 pl-10 pr-3.5 text-sm text-gray-900 placeholder:text-gray-400 focus:border-sky-600 focus:outline-none"
+                className="w-full rounded-xl border border-gray-200 bg-gray-50/70 py-2.5 pl-10 pr-3.5 text-sm text-gray-900 placeholder:text-gray-400 transition-colors focus:border-sky-600 focus:bg-white focus:outline-none"
               />
             </div>
 
@@ -167,9 +160,9 @@ export function CustomerView({
                 value={selectedCategory}
                 onChange={(e) => onSelectCategory(e.target.value as 'all' | TradeCategory)}
                 aria-label="เลือกหมวดหมู่ช่าง"
-                className="w-full rounded-lg border border-gray-300 bg-white px-3.5 py-2.5 text-sm text-gray-900 focus:border-sky-600 focus:outline-none"
+                className="w-full rounded-xl border border-gray-200 bg-gray-50/70 px-3.5 py-2.5 text-sm text-gray-900 transition-colors focus:border-sky-600 focus:bg-white focus:outline-none"
               >
-                <option value="all">ทุกหมวดหมู่ช่าง (5 สายงาน)</option>
+                <option value="all">ทุกหมวดหมู่ (5 สายงาน)</option>
                 {CATEGORIES.map((cat) => (
                   <option key={cat.id} value={cat.id}>
                     {cat.label}
@@ -183,7 +176,7 @@ export function CustomerView({
                 value={selectedType}
                 onChange={(e) => setSelectedType(e.target.value as 'all' | TechnicianType)}
                 aria-label="เลือกประเภทช่าง"
-                className="w-full rounded-lg border border-gray-300 bg-white px-3.5 py-2.5 text-sm text-gray-900 focus:border-sky-600 focus:outline-none"
+                className="w-full rounded-xl border border-gray-200 bg-gray-50/70 px-3.5 py-2.5 text-sm text-gray-900 transition-colors focus:border-sky-600 focus:bg-white focus:outline-none"
               >
                 <option value="all">ทุกประเภท</option>
                 <option value="individual">ช่างคนเดียว</option>
@@ -194,19 +187,19 @@ export function CustomerView({
             <div className="md:col-span-2">
               <button
                 type="submit"
-                className="flex w-full items-center justify-center gap-2 rounded-lg bg-blue-900 px-5 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-blue-800 whitespace-nowrap"
+                className="flex w-full items-center justify-center gap-2 whitespace-nowrap rounded-xl bg-blue-900 px-5 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-blue-800"
               >
                 ค้นหา
               </button>
             </div>
           </form>
 
-          {/* Interactive category quick filters */}
-          <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-gray-100 pt-3.5">
+          {/* Single-row category chips (horizontally scrollable on mobile) */}
+          <div className="mt-4 flex flex-nowrap items-center gap-2 overflow-x-auto border-t border-gray-100 pt-4 scrollbar-none">
             <button
               type="button"
               onClick={() => onSelectCategory('all')}
-              className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap ${
+              className={`shrink-0 whitespace-nowrap rounded-lg px-3.5 py-1.5 text-xs font-medium transition-colors ${
                 selectedCategory === 'all'
                   ? 'bg-blue-900 text-white'
                   : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
@@ -219,7 +212,7 @@ export function CustomerView({
                 key={cat.id}
                 type="button"
                 onClick={() => onSelectCategory(cat.id)}
-                className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap ${
+                className={`shrink-0 whitespace-nowrap rounded-lg px-3.5 py-1.5 text-xs font-medium transition-colors ${
                   selectedCategory === cat.id
                     ? 'bg-sky-600 text-white'
                     : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
@@ -260,7 +253,7 @@ export function CustomerView({
         </div>
 
         {filteredTechnicians.length === 0 ? (
-          <div className="mt-8 rounded-xl border border-gray-200 bg-white px-6 py-14 text-center">
+          <div className="mt-8 rounded-2xl border border-gray-200/80 bg-white px-6 py-14 text-center shadow-xs">
             <p className="text-base font-semibold text-gray-900">
               ไม่พบช่างหรือทีมช่างที่ตรงกับเงื่อนไขการค้นหา
             </p>
@@ -271,33 +264,35 @@ export function CustomerView({
               <button
                 type="button"
                 onClick={handleResetFilters}
-                className="rounded-lg border border-gray-300 bg-white px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50"
+                className="rounded-xl border border-gray-300 bg-white px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50"
               >
                 แสดงช่างทั้งหมด
               </button>
               <button
                 type="button"
                 onClick={onOpenPostJob}
-                className="rounded-lg bg-blue-900 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-800"
+                className="rounded-xl bg-blue-900 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-800"
               >
                 + โพสต์ประกาศหาช่าง
               </button>
             </div>
           </div>
         ) : (
-          <div className="mt-6 grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-3">
+          <div className="mt-7 grid grid-cols-1 gap-7 md:grid-cols-2 lg:grid-cols-3">
             {filteredTechnicians.map((tech) => {
               const isTeam = tech.type === 'team';
               const coverPortfolio = tech.portfolio[0];
               const fallbackImage = CATEGORY_MAP[tech.categories[0]]?.sampleImage || IMAGE_ASSETS.heroTeam;
+              const visibleCategories = tech.categories.slice(0, 3);
+              const extraCount = tech.categories.length - visibleCategories.length;
 
               return (
                 <article
                   key={tech.id}
-                  className="group flex flex-col overflow-hidden rounded-xl border border-gray-200 bg-white transition-shadow hover:shadow-md"
+                  className="group flex flex-col overflow-hidden rounded-2xl border border-gray-200/80 bg-white shadow-xs transition-all duration-200 hover:border-gray-300/80 hover:shadow-lg hover:shadow-slate-900/5"
                 >
                   {/* Portfolio thumbnail */}
-                  <div className="relative aspect-[4/3] w-full overflow-hidden bg-gray-100">
+                  <div className="relative aspect-[16/10] w-full overflow-hidden bg-gray-100">
                     <SmartImage
                       src={coverPortfolio?.imageUrl || fallbackImage}
                       alt={coverPortfolio?.title || tech.name}
@@ -307,7 +302,7 @@ export function CustomerView({
                   </div>
 
                   <div className="flex flex-1 flex-col p-5">
-                    {/* Unboxed clean kicker line clearly distinguishing Individual vs Team */}
+                    {/* Type & Featured indicator */}
                     <div className="flex items-center justify-between gap-2 text-xs">
                       <span
                         className={`inline-flex items-center gap-1.5 font-semibold ${
@@ -330,49 +325,56 @@ export function CustomerView({
                       )}
                     </div>
 
-                    <div className="mt-2 flex items-center gap-2.5">
+                    {/* Avatar & Name */}
+                    <div className="mt-3 flex items-center gap-3">
                       {tech.avatarUrl ? (
                         <SmartImage
                           src={tech.avatarUrl}
                           alt={`รูปโปรไฟล์ ${tech.name}`}
                           fallbackLabel={tech.name.charAt(0)}
-                          className="h-9 w-9 shrink-0 rounded-full border border-gray-200 object-cover"
+                          className="h-10 w-10 shrink-0 rounded-full border border-gray-200 object-cover"
                         />
                       ) : (
                         <div
-                          className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-blue-900/10 text-sm font-bold text-blue-900"
+                          className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-blue-900/10 text-sm font-bold text-blue-900"
                           aria-hidden="true"
                         >
                           {tech.name.trim().charAt(0)}
                         </div>
                       )}
-                      <h3 className="text-lg font-bold leading-snug text-slate-900 line-clamp-1">
+                      <h3 className="min-w-0 flex-1 truncate text-base font-bold leading-snug text-slate-900">
                         {tech.name}
                       </h3>
                     </div>
 
-                    <p className="mt-1.5 text-xs font-medium text-sky-800">
-                      {tech.categories.map((cat) => CATEGORY_MAP[cat].shortLabel).join(' · ')}
-                    </p>
-
-                    <div className="mt-3 space-y-1.5 text-sm text-gray-600">
-                      <p className="flex items-start gap-2">
-                        <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-gray-400" />
-                        <span className="line-clamp-1">{tech.serviceArea}</span>
-                      </p>
-                      <p className="flex items-start gap-2">
-                        <Briefcase className="mt-0.5 h-4 w-4 shrink-0 text-gray-400" />
-                        <span className="line-clamp-1">
-                          {coverPortfolio?.title || `ประสบการณ์ทำงาน ${tech.experienceYears} ปี`}
+                    {/* Primary specialties (max 3 tags) */}
+                    <div className="mt-3.5 flex flex-wrap items-center gap-1.5">
+                      {visibleCategories.map((cat) => (
+                        <span
+                          key={cat}
+                          className="rounded-md bg-sky-50 px-2.5 py-1 text-xs font-medium text-sky-800"
+                        >
+                          {CATEGORY_MAP[cat].shortLabel}
                         </span>
-                      </p>
+                      ))}
+                      {extraCount > 0 && (
+                        <span className="rounded-md bg-gray-100 px-2 py-1 text-xs font-medium text-gray-600 tabular-nums">
+                          +{extraCount}
+                        </span>
+                      )}
                     </div>
+
+                    {/* Service area */}
+                    <p className="mt-3 flex items-center gap-1.5 text-sm text-gray-600">
+                      <MapPin className="h-4 w-4 shrink-0 text-gray-400" />
+                      <span className="truncate">{tech.serviceArea}</span>
+                    </p>
 
                     <div className="mt-auto pt-5">
                       <button
                         type="button"
                         onClick={() => onViewTechnician(tech)}
-                        className="flex w-full items-center justify-center gap-2 rounded-lg bg-blue-900 px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-blue-800"
+                        className="flex w-full items-center justify-center gap-2 rounded-xl bg-blue-900 px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-blue-800"
                       >
                         ดูโปรไฟล์ & ติดต่อ
                         <ArrowRight className="h-4 w-4" />
@@ -406,11 +408,11 @@ export function CustomerView({
         </div>
 
         {openJobs.length === 0 ? (
-          <div className="mt-6 rounded-xl border border-gray-200 bg-white px-6 py-12 text-center">
+          <div className="mt-6 rounded-2xl border border-gray-200/80 bg-white px-6 py-12 text-center shadow-xs">
             <p className="text-sm text-gray-600">ยังไม่มีประกาศหาช่างที่เปิดรับสมัครในขณะนี้</p>
           </div>
         ) : (
-          <div className="mt-6 divide-y divide-gray-200 rounded-xl border border-gray-200 bg-white">
+          <div className="mt-6 divide-y divide-gray-200/80 overflow-hidden rounded-2xl border border-gray-200/80 bg-white shadow-xs">
             {openJobs.map((job) => {
               const appCount = applicantCountByJob[job.id] || 0;
               const prefLabel =

@@ -404,7 +404,7 @@ export function TechnicianView({
   const displayInitial = (name || activeProfile?.name || 'ช').trim().charAt(0).toUpperCase();
 
   return (
-    <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8">
+    <div className="mx-auto max-w-7xl px-4 pb-24 pt-8 sm:px-6 lg:px-8">
       {/* Header & Account Switcher */}
       <div className="flex flex-col gap-4 border-b border-gray-200 pb-6 lg:flex-row lg:items-end lg:justify-between">
         <div>
@@ -463,29 +463,29 @@ export function TechnicianView({
       </div>
 
       {/* Tabs */}
-      <div className="mt-6 flex items-center gap-2 border-b border-gray-200">
+      <div className="mt-6 flex items-center gap-2 overflow-x-auto border-b border-gray-200 scrollbar-none">
         <button
           type="button"
           onClick={() => setActiveTab('profile')}
-          className={`flex items-center gap-2 whitespace-nowrap border-b-2 px-4 py-3 text-sm font-semibold transition-colors ${
+          className={`flex shrink-0 items-center gap-2 whitespace-nowrap border-b-2 px-4 py-3 text-sm font-semibold transition-colors ${
             activeTab === 'profile'
               ? 'border-blue-900 text-blue-900'
               : 'border-transparent text-gray-500 hover:text-gray-800'
           }`}
         >
-          <User className="h-4 w-4" />
+          <User className="h-4 w-4 shrink-0" />
           จัดการโปรไฟล์ตนเอง
         </button>
         <button
           type="button"
           onClick={() => setActiveTab('jobs')}
-          className={`flex items-center gap-2 whitespace-nowrap border-b-2 px-4 py-3 text-sm font-semibold transition-colors ${
+          className={`flex shrink-0 items-center gap-2 whitespace-nowrap border-b-2 px-4 py-3 text-sm font-semibold transition-colors ${
             activeTab === 'jobs'
               ? 'border-blue-900 text-blue-900'
               : 'border-transparent text-gray-500 hover:text-gray-800'
           }`}
         >
-          <ClipboardList className="h-4 w-4" />
+          <ClipboardList className="h-4 w-4 shrink-0" />
           งานที่ลูกค้าโพสต์หาช่าง
           <span className="tabular-nums text-xs text-sky-700">
             ({jobs.filter((j) => j.status === 'open').length})
@@ -496,43 +496,54 @@ export function TechnicianView({
       {/* Tab 1: Profile Management */}
       {activeTab === 'profile' && (
         <form onSubmit={handleSaveProfile} className="mt-6 space-y-6">
-          <div className="rounded-xl border border-gray-200 bg-white p-6">
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-gray-100 pb-4">
-              <div>
-                <h2 className="text-lg font-bold text-slate-900">
-                  {isCreatingNew || !activeProfile
-                    ? 'สร้างโปรไฟล์ช่าง / ทีมช่างใหม่'
-                    : 'แก้ไขข้อมูลโปรไฟล์ช่าง'}
-                </h2>
-                {!isCreatingNew && activeProfile && (
-                  <p
-                    className={`mt-0.5 text-xs font-medium ${STATUS_LABEL[activeProfile.status].className}`}
-                  >
-                    สถานะ: {STATUS_LABEL[activeProfile.status].text}
-                  </p>
-                )}
-              </div>
-              <button
-                type="submit"
-                disabled={isSaving}
-                className="inline-flex items-center gap-2 whitespace-nowrap rounded-lg bg-blue-900 px-5 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-blue-800 disabled:cursor-not-allowed disabled:opacity-60"
-              >
-                <Save className="h-4 w-4" />
-                {isSaving ? 'กำลังบันทึก...' : 'บันทึกโปรไฟล์'}
-              </button>
+          {/* Compact Top Form Header */}
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-gray-200/80 bg-white px-5 py-4 shadow-xs sm:px-6">
+            <div>
+              <h2 className="text-lg font-bold text-slate-900">
+                {isCreatingNew || !activeProfile
+                  ? 'สร้างโปรไฟล์ช่าง / ทีมช่างใหม่'
+                  : 'แก้ไขข้อมูลโปรไฟล์ช่าง'}
+              </h2>
+              {!isCreatingNew && activeProfile && (
+                <p
+                  className={`mt-0.5 text-xs font-medium ${STATUS_LABEL[activeProfile.status].className}`}
+                >
+                  สถานะ: {STATUS_LABEL[activeProfile.status].text}
+                </p>
+              )}
+            </div>
+            <button
+              type="submit"
+              disabled={isSaving}
+              className="inline-flex shrink-0 items-center gap-2 whitespace-nowrap rounded-xl bg-blue-900 px-5 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-blue-800 disabled:cursor-not-allowed disabled:opacity-60"
+            >
+              <Save className="h-4 w-4" />
+              {isSaving ? 'กำลังบันทึก...' : 'บันทึกโปรไฟล์'}
+            </button>
+          </div>
+
+          {formError && (
+            <div
+              role="alert"
+              className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm leading-relaxed text-red-700"
+            >
+              {formError}
+            </div>
+          )}
+
+          {/* Group 1: Profile Photo & Service Type */}
+          <section className="rounded-2xl border border-gray-200/80 bg-white p-5 shadow-xs sm:p-6">
+            <div className="border-b border-gray-100 pb-3.5">
+              <h3 className="text-base font-bold text-slate-900">
+                1. รูปโปรไฟล์ & รูปแบบการให้บริการ
+              </h3>
+              <p className="mt-0.5 text-xs text-gray-500">
+                อัปโหลดรูปภาพหรือโลโก้ทีมช่าง และเลือกรูปแบบการรับงานของคุณ
+              </p>
             </div>
 
-            {formError && (
-              <div
-                role="alert"
-                className="mt-4 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm leading-relaxed text-red-700"
-              >
-                {formError}
-              </div>
-            )}
-
-            {/* Profile Photo / Logo Section */}
-            <div className="mt-6 flex flex-col gap-5 rounded-xl bg-gray-50 p-5 sm:flex-row sm:items-center">
+            {/* Profile Photo / Logo */}
+            <div className="mt-5 flex flex-col gap-5 rounded-xl bg-gray-50/80 p-4 sm:flex-row sm:items-center sm:p-5">
               <div className="relative shrink-0 self-start sm:self-center">
                 {avatarUrl ? (
                   <SmartImage
@@ -561,7 +572,7 @@ export function TechnicianView({
                 <div>
                   <p className="text-sm font-semibold text-gray-900">รูปโปรไฟล์ / โลโก้ทีมช่าง</p>
                   <p className="mt-0.5 text-xs text-gray-600">
-                    อัปโหลดรูปจากเครื่องหรือมือถือได้ทันที (ระบบย่อขนาดให้อัตโนมัติ รองรับ JPG, PNG, WebP) หรือวางลิงก์รูปภาพ
+                    อัปโหลดรูปจากเครื่องหรือมือถือ (ย่อขนาดอัตโนมัติ รองรับ JPG, PNG, WebP) หรือวางลิงก์รูปภาพ
                   </p>
                 </div>
 
@@ -617,17 +628,17 @@ export function TechnicianView({
               </div>
             </div>
 
-            {/* Type selection */}
+            {/* Service type toggle */}
             <div className="mt-6">
               <p className="text-sm font-semibold text-gray-800">รูปแบบการให้บริการ</p>
-              <div className="mt-2.5 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:max-w-xl">
+              <div className="mt-2.5 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:max-w-2xl">
                 <button
                   type="button"
                   onClick={() => setType('individual')}
-                  className={`flex items-center gap-3 rounded-lg border p-3.5 text-left transition-colors ${
+                  className={`flex items-center gap-3 rounded-xl border p-4 text-left transition-colors ${
                     type === 'individual'
                       ? 'border-blue-900 bg-blue-50 text-blue-900'
-                      : 'border-gray-300 bg-white text-gray-700 hover:bg-gray-50'
+                      : 'border-gray-200 bg-white text-gray-700 hover:bg-gray-50'
                   }`}
                 >
                   <User className="h-5 w-5 shrink-0" />
@@ -639,10 +650,10 @@ export function TechnicianView({
                 <button
                   type="button"
                   onClick={() => setType('team')}
-                  className={`flex items-center gap-3 rounded-lg border p-3.5 text-left transition-colors ${
+                  className={`flex items-center gap-3 rounded-xl border p-4 text-left transition-colors ${
                     type === 'team'
                       ? 'border-blue-900 bg-blue-50 text-blue-900'
-                      : 'border-gray-300 bg-white text-gray-700 hover:bg-gray-50'
+                      : 'border-gray-200 bg-white text-gray-700 hover:bg-gray-50'
                   }`}
                 >
                   <Users className="h-5 w-5 shrink-0" />
@@ -665,14 +676,26 @@ export function TechnicianView({
                     max={10}
                     value={teamSize}
                     onChange={(e) => setTeamSize(Number(e.target.value))}
-                    className="mt-1.5 w-full rounded-lg border border-gray-300 px-3.5 py-2 text-sm text-gray-900 tabular-nums focus:border-sky-600 focus:outline-none"
+                    className="mt-1.5 w-full rounded-xl border border-gray-300 px-3.5 py-2.5 text-sm text-gray-900 tabular-nums focus:border-sky-600 focus:outline-none"
                   />
                 </div>
               )}
             </div>
+          </section>
+
+          {/* Group 2: Trade Categories & General Info */}
+          <section className="rounded-2xl border border-gray-200/80 bg-white p-5 shadow-xs sm:p-6">
+            <div className="border-b border-gray-100 pb-3.5">
+              <h3 className="text-base font-bold text-slate-900">
+                2. สายงานที่รับ & ข้อมูลทั่วไป
+              </h3>
+              <p className="mt-0.5 text-xs text-gray-500">
+                เลือกสายงานที่เชี่ยวชาญ พร้อมระบุชื่อ พื้นที่ให้บริการ และประสบการณ์
+              </p>
+            </div>
 
             {/* Categories multi-select */}
-            <div className="mt-6">
+            <div className="mt-5">
               <p className="text-sm font-semibold text-gray-800">
                 หมวดหมู่ที่รับงาน (เลือกได้มากกว่า 1 สายงาน)
               </p>
@@ -682,10 +705,10 @@ export function TechnicianView({
                   return (
                     <label
                       key={cat.id}
-                      className={`flex cursor-pointer items-center gap-2.5 rounded-lg border px-3.5 py-2.5 text-sm transition-colors ${
+                      className={`flex cursor-pointer items-center gap-2.5 rounded-xl border px-3.5 py-2.5 text-sm transition-colors ${
                         checked
                           ? 'border-sky-600 bg-sky-50 font-semibold text-blue-900'
-                          : 'border-gray-300 bg-white text-gray-700 hover:bg-gray-50'
+                          : 'border-gray-200 bg-white text-gray-700 hover:bg-gray-50'
                       }`}
                     >
                       <input
@@ -694,16 +717,16 @@ export function TechnicianView({
                         onChange={() => toggleCategory(cat.id)}
                         className="h-4 w-4 rounded border-gray-300 text-blue-900 focus:ring-sky-600"
                       />
-                      <span>{cat.label}</span>
+                      <span className="truncate">{cat.label}</span>
                     </label>
                   );
                 })}
               </div>
             </div>
 
-            {/* Details */}
-            <div className="mt-6 grid grid-cols-1 gap-4 sm:grid-cols-2">
-              <div>
+            {/* General Info */}
+            <div className="mt-6 grid grid-cols-1 gap-4 sm:grid-cols-12">
+              <div className="sm:col-span-6">
                 <label htmlFor="tech-name" className="block text-sm font-semibold text-gray-800">
                   ชื่อช่าง / ชื่อทีมช่าง <span className="text-red-600">*</span>
                 </label>
@@ -713,25 +736,11 @@ export function TechnicianView({
                   value={name}
                   onChange={(e) => setName(e.target.value)}
                   placeholder="เช่น ทีมช่างสมาร์ทเน็ตเวิร์ค"
-                  className="mt-1.5 w-full rounded-lg border border-gray-300 px-3.5 py-2.5 text-sm text-gray-900 focus:border-sky-600 focus:outline-none"
+                  className="mt-1.5 w-full rounded-xl border border-gray-300 px-3.5 py-2.5 text-sm text-gray-900 focus:border-sky-600 focus:outline-none"
                 />
               </div>
 
-              <div>
-                <label htmlFor="tech-phone" className="block text-sm font-semibold text-gray-800">
-                  เบอร์โทรศัพท์ติดต่อ <span className="text-red-600">*</span>
-                </label>
-                <input
-                  id="tech-phone"
-                  type="tel"
-                  value={phone}
-                  onChange={(e) => setPhone(e.target.value)}
-                  placeholder="08X-XXX-XXXX"
-                  className="mt-1.5 w-full rounded-lg border border-gray-300 px-3.5 py-2.5 text-sm text-gray-900 tabular-nums focus:border-sky-600 focus:outline-none"
-                />
-              </div>
-
-              <div>
+              <div className="sm:col-span-4">
                 <label htmlFor="tech-area" className="block text-sm font-semibold text-gray-800">
                   พื้นที่ให้บริการ <span className="text-red-600">*</span>
                 </label>
@@ -740,39 +749,24 @@ export function TechnicianView({
                   type="text"
                   value={serviceArea}
                   onChange={(e) => setServiceArea(e.target.value)}
-                  placeholder="เช่น กรุงเทพมหานคร, นนทบุรี, ปทุมธานี"
-                  className="mt-1.5 w-full rounded-lg border border-gray-300 px-3.5 py-2.5 text-sm text-gray-900 focus:border-sky-600 focus:outline-none"
+                  placeholder="เช่น กรุงเทพมหานคร, นนทบุรี"
+                  className="mt-1.5 w-full rounded-xl border border-gray-300 px-3.5 py-2.5 text-sm text-gray-900 focus:border-sky-600 focus:outline-none"
                 />
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label htmlFor="tech-line" className="block text-sm font-semibold text-gray-800">
-                    LINE ID (ถ้ามี)
-                  </label>
-                  <input
-                    id="tech-line"
-                    type="text"
-                    value={lineId}
-                    onChange={(e) => setLineId(e.target.value)}
-                    placeholder="@prolink"
-                    className="mt-1.5 w-full rounded-lg border border-gray-300 px-3.5 py-2.5 text-sm text-gray-900 focus:border-sky-600 focus:outline-none"
-                  />
-                </div>
-                <div>
-                  <label htmlFor="tech-exp" className="block text-sm font-semibold text-gray-800">
-                    ประสบการณ์ (ปี)
-                  </label>
-                  <input
-                    id="tech-exp"
-                    type="number"
-                    min={0}
-                    max={50}
-                    value={experienceYears}
-                    onChange={(e) => setExperienceYears(Number(e.target.value))}
-                    className="mt-1.5 w-full rounded-lg border border-gray-300 px-3.5 py-2.5 text-sm text-gray-900 tabular-nums focus:border-sky-600 focus:outline-none"
-                  />
-                </div>
+              <div className="sm:col-span-2">
+                <label htmlFor="tech-exp" className="block text-sm font-semibold text-gray-800">
+                  ประสบการณ์ (ปี)
+                </label>
+                <input
+                  id="tech-exp"
+                  type="number"
+                  min={0}
+                  max={50}
+                  value={experienceYears}
+                  onChange={(e) => setExperienceYears(Number(e.target.value))}
+                  className="mt-1.5 w-full rounded-xl border border-gray-300 px-3.5 py-2.5 text-sm text-gray-900 tabular-nums focus:border-sky-600 focus:outline-none"
+                />
               </div>
             </div>
 
@@ -786,27 +780,71 @@ export function TechnicianView({
                 value={bio}
                 onChange={(e) => setBio(e.target.value)}
                 placeholder="อธิบายทักษะเฉพาะทาง มาตรฐานงานติดตั้ง เครื่องมือที่มี หรือการรับประกันผลงาน..."
-                className="mt-1.5 w-full rounded-lg border border-gray-300 px-3.5 py-2.5 text-sm text-gray-900 focus:border-sky-600 focus:outline-none"
+                className="mt-1.5 w-full rounded-xl border border-gray-300 px-3.5 py-2.5 text-sm text-gray-900 focus:border-sky-600 focus:outline-none"
               />
             </div>
-          </div>
+          </section>
 
-          {/* Portfolio Management */}
-          <div className="rounded-xl border border-gray-200 bg-white p-6">
-            <h2 className="text-lg font-bold text-slate-900">จัดการรูปภาพผลงาน (Portfolio)</h2>
-            <p className="mt-1 text-sm text-gray-600">
-              เพิ่ม แก้ไข หรือลบรูปภาพผลงานของคุณได้โดยตรง สามารถอัปโหลดรูปจากเครื่อง เลือกรูปตัวอย่าง หรือวางลิงก์รูปภาพ
-            </p>
+          {/* Group 3: Contact Channels */}
+          <section className="rounded-2xl border border-gray-200/80 bg-white p-5 shadow-xs sm:p-6">
+            <div className="border-b border-gray-100 pb-3.5">
+              <h3 className="text-base font-bold text-slate-900">3. ช่องทางติดต่อ</h3>
+              <p className="mt-0.5 text-xs text-gray-500">
+                ข้อมูลติดต่อที่จะแสดงให้ลูกค้าเห็นในหน้าโปรไฟล์ของคุณ
+              </p>
+            </div>
+
+            <div className="mt-5 grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <div>
+                <label htmlFor="tech-phone" className="block text-sm font-semibold text-gray-800">
+                  เบอร์โทรศัพท์ติดต่อ <span className="text-red-600">*</span>
+                </label>
+                <input
+                  id="tech-phone"
+                  type="tel"
+                  value={phone}
+                  onChange={(e) => setPhone(e.target.value)}
+                  placeholder="08X-XXX-XXXX"
+                  className="mt-1.5 w-full rounded-xl border border-gray-300 px-3.5 py-2.5 text-sm text-gray-900 tabular-nums focus:border-sky-600 focus:outline-none"
+                />
+              </div>
+
+              <div>
+                <label htmlFor="tech-line" className="block text-sm font-semibold text-gray-800">
+                  LINE ID (ถ้ามี)
+                </label>
+                <input
+                  id="tech-line"
+                  type="text"
+                  value={lineId}
+                  onChange={(e) => setLineId(e.target.value)}
+                  placeholder="@prolink"
+                  className="mt-1.5 w-full rounded-xl border border-gray-300 px-3.5 py-2.5 text-sm text-gray-900 focus:border-sky-600 focus:outline-none"
+                />
+              </div>
+            </div>
+          </section>
+
+          {/* Group 4: Portfolio Management */}
+          <section className="rounded-2xl border border-gray-200/80 bg-white p-5 shadow-xs sm:p-6">
+            <div className="border-b border-gray-100 pb-3.5">
+              <h3 className="text-base font-bold text-slate-900">
+                4. จัดการรูปภาพผลงาน (Portfolio)
+              </h3>
+              <p className="mt-0.5 text-xs text-gray-500">
+                เพิ่ม แก้ไข หรือลบรูปภาพผลงานของคุณได้โดยตรง สามารถอัปโหลดรูปจากเครื่อง เลือกรูปตัวอย่าง หรือวางลิงก์รูปภาพ
+              </p>
+            </div>
 
             {/* Add portfolio item */}
-            <div className="mt-5 rounded-xl bg-gray-50 p-4">
+            <div className="mt-5 rounded-xl bg-gray-50/80 p-4">
               <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
                 <div className="lg:col-span-3">
                   <SmartImage
                     src={pfCustomUrl.trim() || pfImageUrl}
                     alt="ตัวอย่างรูปผลงานที่จะเพิ่ม"
                     fallbackLabel="รูปผลงาน"
-                    className="aspect-[4/3] w-full rounded-lg border border-gray-200 object-cover"
+                    className="aspect-[4/3] w-full rounded-xl border border-gray-200 object-cover"
                   />
                 </div>
 
@@ -905,7 +943,7 @@ export function TechnicianView({
                         value={pfCustomUrl}
                         onChange={(e) => setPfCustomUrl(e.target.value)}
                         placeholder="หรือวางลิงก์รูป https://..."
-                        className="w-52 rounded-lg border border-gray-300 bg-white px-2.5 py-1.5 text-xs text-gray-900 focus:border-sky-600 focus:outline-none"
+                        className="w-full rounded-lg border border-gray-300 bg-white px-2.5 py-1.5 text-xs text-gray-900 focus:border-sky-600 focus:outline-none sm:w-52"
                       />
                     </div>
 
@@ -913,7 +951,7 @@ export function TechnicianView({
                       type="button"
                       onClick={handleAddPortfolio}
                       disabled={!pfTitle.trim()}
-                      className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-sky-600 px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-sky-700 disabled:cursor-not-allowed disabled:opacity-50 whitespace-nowrap"
+                      className="inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-xl bg-sky-600 px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-sky-700 disabled:cursor-not-allowed disabled:opacity-50"
                     >
                       <ImagePlus className="h-4 w-4" />
                       เพิ่มผลงาน
@@ -924,12 +962,12 @@ export function TechnicianView({
             </div>
 
             <p className="mt-2.5 text-xs text-gray-500">
-              * หลังเพิ่ม แก้ไข หรือลบผลงาน กรุณากดปุ่ม &ldquo;บันทึกโปรไฟล์ทั้งหมด&rdquo; เพื่ออัปเดตข้อมูลไปยังหน้าลูกค้า
+              * หลังเพิ่ม แก้ไข หรือลบผลงาน กรุณากดปุ่ม &ldquo;บันทึกโปรไฟล์&rdquo; เพื่ออัปเดตข้อมูลไปยังหน้าลูกค้า
             </p>
 
             {/* Existing portfolio grid with inline edit */}
             {portfolio.length === 0 ? (
-              <p className="mt-5 rounded-lg border border-dashed border-gray-300 px-4 py-8 text-center text-sm text-gray-500">
+              <p className="mt-5 rounded-xl border border-dashed border-gray-300 px-4 py-8 text-center text-sm text-gray-500">
                 ยังไม่มีรายการผลงาน กรุณาเพิ่มตัวอย่างผลงานด้านบน
               </p>
             ) : (
@@ -940,13 +978,13 @@ export function TechnicianView({
                     return (
                       <div
                         key={item.id}
-                        className="flex flex-col overflow-hidden rounded-lg border-2 border-sky-500 bg-white p-3.5"
+                        className="flex flex-col overflow-hidden rounded-xl border-2 border-sky-500 bg-white p-3.5"
                       >
                         <SmartImage
                           src={editPfImageUrl}
                           alt={editPfTitle}
                           fallbackLabel={editPfTitle}
-                          className="aspect-[4/3] w-full rounded-md object-cover"
+                          className="aspect-[4/3] w-full rounded-lg object-cover"
                         />
                         <div className="mt-2 flex items-center gap-2">
                           <input
@@ -1012,7 +1050,7 @@ export function TechnicianView({
                   return (
                     <div
                       key={item.id}
-                      className="flex flex-col overflow-hidden rounded-lg border border-gray-200 bg-white"
+                      className="flex flex-col overflow-hidden rounded-xl border border-gray-200 bg-white"
                     >
                       <SmartImage
                         src={item.imageUrl}
@@ -1054,15 +1092,26 @@ export function TechnicianView({
                 })}
               </div>
             )}
+          </section>
 
-            <div className="mt-6 flex justify-end border-t border-gray-100 pt-5">
+          {/* Sticky Bottom Save Bar */}
+          <div className="sticky bottom-0 z-30 -mx-4 border-t border-gray-200/90 bg-white/95 px-4 py-3.5 shadow-[0_-6px_20px_-6px_rgba(15,23,42,0.1)] backdrop-blur-sm sm:-mx-6 sm:px-6 lg:mx-0 lg:rounded-2xl lg:border lg:px-6">
+            <div className="flex items-center justify-between gap-4">
+              <div className="min-w-0">
+                <p className="truncate text-sm font-semibold text-slate-900">
+                  {name.trim() || 'โปรไฟล์ช่างใหม่'}
+                </p>
+                <p className="hidden text-xs text-gray-500 sm:block">
+                  ตรวจสอบข้อมูลให้ครบถ้วนแล้วกดบันทึกเพื่ออัปเดตโปรไฟล์
+                </p>
+              </div>
               <button
                 type="submit"
                 disabled={isSaving}
-                className="inline-flex items-center gap-2 rounded-lg bg-blue-900 px-6 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-blue-800 disabled:cursor-not-allowed disabled:opacity-60"
+                className="inline-flex shrink-0 items-center gap-2 whitespace-nowrap rounded-xl bg-blue-900 px-6 py-2.5 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-blue-800 disabled:cursor-not-allowed disabled:opacity-60"
               >
                 <Save className="h-4 w-4" />
-                {isSaving ? 'กำลังบันทึก...' : 'บันทึกโปรไฟล์ทั้งหมด'}
+                {isSaving ? 'กำลังบันทึก...' : 'บันทึกโปรไฟล์'}
               </button>
             </div>
           </div>
@@ -1072,12 +1121,12 @@ export function TechnicianView({
       {/* Tab 2: Job Board for Technicians */}
       {activeTab === 'jobs' && (
         <div className="mt-6 space-y-5">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex flex-nowrap items-center gap-2 overflow-x-auto pb-0.5 scrollbar-none">
               <button
                 type="button"
                 onClick={() => setJobCategoryFilter('all')}
-                className={`whitespace-nowrap rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
+                className={`shrink-0 whitespace-nowrap rounded-lg px-3.5 py-1.5 text-xs font-medium transition-colors ${
                   jobCategoryFilter === 'all'
                     ? 'bg-blue-900 text-white'
                     : 'bg-gray-200/70 text-gray-700 hover:bg-gray-200'
@@ -1090,7 +1139,7 @@ export function TechnicianView({
                   key={cat.id}
                   type="button"
                   onClick={() => setJobCategoryFilter(cat.id)}
-                  className={`whitespace-nowrap rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
+                  className={`shrink-0 whitespace-nowrap rounded-lg px-3.5 py-1.5 text-xs font-medium transition-colors ${
                     jobCategoryFilter === cat.id
                       ? 'bg-sky-600 text-white'
                       : 'bg-gray-200/70 text-gray-700 hover:bg-gray-200'
@@ -1100,7 +1149,7 @@ export function TechnicianView({
                 </button>
               ))}
             </div>
-            <p className="text-sm text-gray-600 tabular-nums">
+            <p className="shrink-0 text-sm text-gray-600 tabular-nums">
               เปิดรับสมัคร {filteredJobs.length} งาน
             </p>
           </div>
