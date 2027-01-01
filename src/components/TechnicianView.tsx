@@ -4,15 +4,20 @@ import {
   Check,
   CheckCircle2,
   ClipboardList,
+  Clock,
   ImagePlus,
+  MessageSquare,
   Pencil,
+  Phone,
   Plus,
   Save,
+  Send,
   Trash2,
   Upload,
   User,
   Users,
   X,
+  XCircle,
 } from 'lucide-react';
 import { CATEGORIES, CATEGORY_MAP, PORTFOLIO_PRESETS } from '../data/seed';
 import {
@@ -42,8 +47,9 @@ interface TechnicianViewProps {
   jobs: JobPost[];
   applications: JobApplication[];
   onApplyJob: (jobId: string, technician: TechnicianProfile, message: string) => void;
+  onWithdrawApplication?: (applicationId: string) => void;
   onNotify?: (text: string, tone?: 'success' | 'info' | 'warning') => void;
-  defaultTab?: 'profile' | 'jobs';
+  defaultTab?: 'profile' | 'jobs' | 'applied';
 }
 
 const STATUS_LABEL: Record<TechnicianProfile['status'], { text: string; className: string }> = {
@@ -62,10 +68,11 @@ export function TechnicianView({
   jobs,
   applications,
   onApplyJob,
+  onWithdrawApplication,
   onNotify,
   defaultTab = 'profile',
 }: TechnicianViewProps) {
-  const [activeTab, setActiveTab] = useState<'profile' | 'jobs'>(defaultTab);
+  const [activeTab, setActiveTab] = useState<'profile' | 'jobs' | 'applied'>(defaultTab);
   const [isCreatingNew, setIsCreatingNew] = useState(false);
 
   useEffect(() => {
@@ -123,6 +130,7 @@ export function TechnicianView({
   const [jobCategoryFilter, setJobCategoryFilter] = useState<'all' | TradeCategory>('all');
   const [applyingJob, setApplyingJob] = useState<JobPost | null>(null);
   const [applyMessage, setApplyMessage] = useState('');
+  const [confirmWithdrawApp, setConfirmWithdrawApp] = useState<JobApplication | null>(null);
 
   useEffect(() => {
     if (isCreatingNew) return;
@@ -389,6 +397,13 @@ export function TechnicianView({
     );
   }, [applications, activeProfile]);
 
+  const myApplications = useMemo(() => {
+    const myTechIds = new Set(manageableTechnicians.map((t) => t.id));
+    return applications.filter(
+      (app) => app.applicantUid === currentUserUid || myTechIds.has(app.technicianId)
+    );
+  }, [applications, currentUserUid, manageableTechnicians]);
+
   const handleConfirmApply = (e: FormEvent) => {
     e.preventDefault();
     if (!applyingJob || !activeProfile) return;
@@ -490,6 +505,19 @@ export function TechnicianView({
           <span className="tabular-nums text-xs text-sky-700">
             ({jobs.filter((j) => j.status === 'open').length})
           </span>
+        </button>
+        <button
+          type="button"
+          onClick={() => setActiveTab('applied')}
+          className={`flex shrink-0 items-center gap-2 whitespace-nowrap border-b-2 px-4 py-3 text-sm font-semibold transition-colors ${
+            activeTab === 'applied'
+              ? 'border-blue-900 text-blue-900'
+              : 'border-transparent text-gray-500 hover:text-gray-800'
+          }`}
+        >
+          <Send className="h-4 w-4 shrink-0" />
+          งานที่ฉันสมัคร
+          <span className="tabular-nums text-xs text-sky-700">({myApplications.length})</span>
         </button>
       </div>
 
@@ -1219,10 +1247,14 @@ export function TechnicianView({
                         </div>
 
                         {alreadyApplied ? (
-                          <div className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-50 px-4 py-2 text-sm font-semibold text-emerald-700">
+                          <button
+                            type="button"
+                            onClick={() => setActiveTab('applied')}
+                            className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-50 px-4 py-2 text-sm font-semibold text-emerald-700 transition-colors hover:bg-emerald-100"
+                          >
                             <CheckCircle2 className="h-4 w-4" />
-                            สมัครรับงานแล้ว
-                          </div>
+                            สมัครแล้ว · ดูสถานะ
+                          </button>
                         ) : (
                           <button
                             type="button"
@@ -1243,6 +1275,177 @@ export function TechnicianView({
                           </button>
                         )}
                       </div>
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Tab 3: Applied Jobs Status */}
+      {activeTab === 'applied' && (
+        <div className="mt-6 space-y-4">
+          <div className="flex flex-col gap-1 border-b border-gray-200 pb-4 sm:flex-row sm:items-end sm:justify-between">
+            <div>
+              <h2 className="text-lg font-bold text-slate-900">ประวัติและสถานะงานที่ฉันสมัคร</h2>
+              <p className="mt-0.5 text-sm text-gray-600">
+                ติดตามผลการพิจารณาจากลูกค้า และดูข้อมูลติดต่อเพื่อเริ่มประสานงานเมื่อได้รับเลือก
+              </p>
+            </div>
+            <p className="shrink-0 text-sm text-gray-600 tabular-nums">
+              ทั้งหมด {myApplications.length} รายการ
+            </p>
+          </div>
+
+          {myApplications.length === 0 ? (
+            <div className="rounded-2xl border border-gray-200/80 bg-white px-6 py-14 text-center shadow-xs">
+              <Send className="mx-auto h-9 w-9 text-gray-400" strokeWidth={1.6} />
+              <p className="mt-3 text-sm font-semibold text-slate-900">
+                คุณยังไม่ได้สมัครรับงานใด ๆ
+              </p>
+              <p className="mt-1 text-xs text-gray-500">
+                เลือกดูงานที่ลูกค้าโพสต์หาช่าง แล้วกดส่งข้อความเสนอตัวเพื่อรับงานได้ทันที
+              </p>
+              <button
+                type="button"
+                onClick={() => setActiveTab('jobs')}
+                className="mt-5 rounded-xl bg-blue-900 px-5 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-blue-800"
+              >
+                ดูงานที่ลูกค้าโพสต์
+              </button>
+            </div>
+          ) : (
+            <div className="space-y-4">
+              {myApplications.map((app) => {
+                const job = jobs.find((j) => j.id === app.jobId);
+                const isAccepted =
+                  app.status === 'accepted' || (job && job.selectedApplicationId === app.id);
+                const isRejected =
+                  app.status === 'rejected' ||
+                  Boolean(job && job.selectedApplicationId && job.selectedApplicationId !== app.id);
+                const isJobClosed = Boolean(job && job.status === 'closed');
+                const isDeleted = !job;
+                const isPending = !isAccepted && !isRejected && !isJobClosed && !isDeleted;
+
+                return (
+                  <article
+                    key={app.id}
+                    className={`rounded-2xl border p-5 shadow-xs ${
+                      isAccepted
+                        ? 'border-emerald-300 bg-emerald-50/40'
+                        : 'border-gray-200/80 bg-white'
+                    }`}
+                  >
+                    <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1.5 text-xs">
+                          <span
+                            className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 font-semibold ${
+                              isAccepted
+                                ? 'bg-emerald-100 text-emerald-800'
+                                : isRejected
+                                ? 'bg-gray-200 text-gray-700'
+                                : isJobClosed || isDeleted
+                                ? 'bg-slate-100 text-slate-600'
+                                : 'bg-amber-50 text-amber-800'
+                            }`}
+                          >
+                            {isAccepted ? (
+                              <>
+                                <CheckCircle2 className="h-3.5 w-3.5" />
+                                ลูกค้าเลือกคุณแล้ว
+                              </>
+                            ) : isRejected ? (
+                              <>
+                                <XCircle className="h-3.5 w-3.5" />
+                                ไม่ได้รับเลือก
+                              </>
+                            ) : isDeleted ? (
+                              'ประกาศงานถูกลบแล้ว'
+                            ) : isJobClosed ? (
+                              'งานปิดรับสมัครแล้ว'
+                            ) : (
+                              <>
+                                <Clock className="h-3.5 w-3.5" />
+                                รอลูกค้าพิจารณา
+                              </>
+                            )}
+                          </span>
+                          <span className="text-gray-500">
+                            สมัครเมื่อ {formatThaiDate(app.createdAt)}
+                          </span>
+                          <span className="text-gray-300" aria-hidden="true">
+                            ·
+                          </span>
+                          <span className="text-gray-600">
+                            ในนาม: <strong className="text-slate-800">{app.technicianName}</strong>
+                          </span>
+                        </div>
+
+                        <h3 className="mt-2.5 text-base font-bold text-slate-900">
+                          {job ? job.title : 'ประกาศงานนี้ถูกลบออกจากระบบแล้ว'}
+                        </h3>
+
+                        {job && (
+                          <p className="mt-1 text-xs text-gray-500">
+                            {CATEGORY_MAP[job.category].label} · จังหวัด {job.province} · งบประมาณ{' '}
+                            <span className="font-semibold text-blue-900 tabular-nums">
+                              {formatThaiCurrency(job.budget)}
+                            </span>
+                          </p>
+                        )}
+
+                        <div className="mt-3 flex items-start gap-2 rounded-xl bg-gray-50 px-3.5 py-2.5 text-sm text-gray-700">
+                          <MessageSquare className="mt-0.5 h-4 w-4 shrink-0 text-sky-600" />
+                          <p className="leading-relaxed">
+                            <span className="font-medium text-gray-500">ข้อเสนอที่ส่งไป: </span>
+                            {app.message}
+                          </p>
+                        </div>
+
+                        {job && (
+                          <div
+                            className={`mt-3 flex flex-wrap items-center gap-3 text-xs ${
+                              isAccepted ? 'text-emerald-900' : 'text-gray-600'
+                            }`}
+                          >
+                            <span>
+                              ผู้ว่าจ้าง: <strong className="font-semibold">{job.customerName}</strong>
+                            </span>
+                            <a
+                              href={`tel:${job.customerPhone.replace(/[^0-9+]/g, '')}`}
+                              className={`inline-flex items-center gap-1 font-semibold tabular-nums ${
+                                isAccepted
+                                  ? 'text-emerald-800 underline underline-offset-2'
+                                  : 'text-blue-900 hover:text-sky-700'
+                              }`}
+                            >
+                              <Phone className="h-3.5 w-3.5" />
+                              โทร {job.customerPhone}
+                            </a>
+                            {isAccepted && (
+                              <span className="font-medium text-emerald-700">
+                                กรุณาติดต่อลูกค้าเพื่อยืนยันวันเข้าหน้างาน
+                              </span>
+                            )}
+                          </div>
+                        )}
+                      </div>
+
+                      {isPending && onWithdrawApplication && (
+                        <div className="flex shrink-0 lg:items-start">
+                          <button
+                            type="button"
+                            onClick={() => setConfirmWithdrawApp(app)}
+                            className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg border border-red-200 bg-white px-3.5 py-2 text-xs font-semibold text-red-700 transition-colors hover:bg-red-50"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                            ยกเลิกการสมัคร
+                          </button>
+                        </div>
+                      )}
                     </div>
                   </article>
                 );
@@ -1325,6 +1528,43 @@ export function TechnicianView({
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+      {/* Confirm Withdraw Application Modal */}
+      {confirmWithdrawApp && onWithdrawApplication && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-xs"
+          role="dialog"
+          aria-modal="true"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setConfirmWithdrawApp(null);
+          }}
+        >
+          <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-xl">
+            <h3 className="text-lg font-bold text-slate-900">ยืนยันการยกเลิกการสมัคร</h3>
+            <p className="mt-2 text-sm text-gray-600">
+              คุณต้องการยกเลิกใบสมัครในนาม &ldquo;{confirmWithdrawApp.technicianName}&rdquo; หรือไม่?
+            </p>
+            <div className="mt-6 flex justify-end gap-3">
+              <button
+                type="button"
+                onClick={() => setConfirmWithdrawApp(null)}
+                className="rounded-lg border border-gray-300 px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50"
+              >
+                ไม่ใช่
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  onWithdrawApplication(confirmWithdrawApp.id);
+                  setConfirmWithdrawApp(null);
+                }}
+                className="rounded-lg bg-red-600 px-4 py-2 text-sm font-semibold text-white hover:bg-red-700"
+              >
+                ยืนยันยกเลิกการสมัคร
+              </button>
+            </div>
           </div>
         </div>
       )}

@@ -4,6 +4,7 @@ import {
   CheckCircle2,
   Clock,
   Lock,
+  Pencil,
   Plus,
   Star,
   Trash2,
@@ -23,6 +24,8 @@ interface AdminViewProps {
   onToggleFeatured: (id: string) => void;
   onToggleJobStatus: (id: string) => void;
   onDeleteJob: (id: string) => void;
+  onViewJobApplicants: (job: JobPost) => void;
+  onEditJob: (job: JobPost) => void;
   missingNewCategorySampleCount?: number;
   onAddSampleNewCategoryTechs?: () => Promise<void>;
 }
@@ -44,6 +47,8 @@ export function AdminView({
   onToggleFeatured,
   onToggleJobStatus,
   onDeleteJob,
+  onViewJobApplicants,
+  onEditJob,
   missingNewCategorySampleCount = 0,
   onAddSampleNewCategoryTechs,
 }: AdminViewProps) {
@@ -321,6 +326,12 @@ export function AdminView({
                         <p className="mt-0.5 text-xs text-gray-500">
                           {job.customerName} · {job.province} · {formatThaiDate(job.createdAt)}
                         </p>
+                        {job.selectedTechnicianName && (
+                          <p className="mt-1 inline-flex items-center gap-1 text-xs font-semibold text-emerald-700">
+                            <CheckCircle2 className="h-3.5 w-3.5" />
+                            เลือกช่างแล้ว: {job.selectedTechnicianName}
+                          </p>
+                        )}
                       </td>
                       <td className="px-4 py-3.5 text-xs text-gray-700 whitespace-nowrap">
                         {CATEGORY_MAP[job.category].shortLabel}
@@ -328,8 +339,19 @@ export function AdminView({
                       <td className="px-4 py-3.5 text-right font-semibold text-blue-900 tabular-nums whitespace-nowrap">
                         {formatThaiCurrency(job.budget)}
                       </td>
-                      <td className="px-4 py-3.5 text-center text-xs font-medium text-gray-700 tabular-nums whitespace-nowrap">
-                        {appCount} ราย
+                      <td className="px-4 py-3.5 text-center whitespace-nowrap">
+                        <button
+                          type="button"
+                          onClick={() => onViewJobApplicants(job)}
+                          className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-semibold tabular-nums transition-colors ${
+                            appCount > 0
+                              ? 'bg-sky-50 text-sky-800 hover:bg-sky-100'
+                              : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
+                          }`}
+                        >
+                          <Users className="h-3.5 w-3.5" />
+                          {appCount} ราย
+                        </button>
                       </td>
                       <td className="px-4 py-3.5 whitespace-nowrap">
                         <span
@@ -347,6 +369,14 @@ export function AdminView({
                       </td>
                       <td className="px-5 py-3.5 text-right whitespace-nowrap">
                         <div className="inline-flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => onEditJob(job)}
+                            className="inline-flex items-center gap-1 rounded-md border border-gray-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-gray-700 transition-colors hover:bg-gray-50"
+                          >
+                            <Pencil className="h-3.5 w-3.5" />
+                            แก้ไข
+                          </button>
                           <button
                             type="button"
                             onClick={() => onToggleJobStatus(job.id)}

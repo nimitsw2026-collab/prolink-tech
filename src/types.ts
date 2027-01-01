@@ -24,6 +24,8 @@ export type ApprovalStatus = 'approved' | 'pending' | 'suspended';
 
 export type JobStatus = 'open' | 'closed';
 
+export type ApplicationStatus = 'pending' | 'accepted' | 'rejected';
+
 export interface CategoryMeta {
   id: TradeCategory;
   label: string;
@@ -72,6 +74,10 @@ export interface JobPost {
   customerPhone: string;
   customerUid?: string;
   status: JobStatus;
+  selectedApplicationId?: string;
+  selectedTechnicianId?: string;
+  selectedTechnicianName?: string;
+  updatedAt?: string;
   createdAt: string;
 }
 
@@ -80,7 +86,10 @@ export interface JobApplication {
   jobId: string;
   technicianId: string;
   technicianName: string;
+  technicianPhone?: string;
+  technicianLineId?: string;
   applicantUid?: string;
+  status?: ApplicationStatus;
   message: string;
   createdAt: string;
 }

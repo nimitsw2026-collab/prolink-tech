@@ -2,18 +2,23 @@ import { useMemo, useState } from 'react';
 import {
   ArrowRight,
   Building2,
+  CheckCircle2,
   Droplets,
   Flame,
   Hammer,
   Layers,
+  Lock,
   MapPin,
   Paintbrush,
+  Pencil,
   Plus,
   RotateCcw,
   Search,
   Sofa,
   Square,
   Star,
+  Trash2,
+  Unlock,
   User,
   Users,
 } from 'lucide-react';
@@ -33,10 +38,16 @@ interface CustomerViewProps {
   jobs: JobPost[];
   applications: JobApplication[];
   selectedCategory: 'all' | TradeCategory;
+  currentUserUid?: string;
+  isAdmin?: boolean;
   onSelectCategory: (cat: 'all' | TradeCategory) => void;
   onOpenPostJob: () => void;
   onViewTechnician: (tech: TechnicianProfile) => void;
   onGoToApplyJobs: () => void;
+  onViewJobApplicants?: (job: JobPost) => void;
+  onEditJob?: (job: JobPost) => void;
+  onToggleJobStatus?: (jobId: string) => void;
+  onDeleteJob?: (jobId: string) => void;
 }
 
 export function CustomerView({
@@ -44,14 +55,21 @@ export function CustomerView({
   jobs,
   applications,
   selectedCategory,
+  currentUserUid,
+  isAdmin = false,
   onSelectCategory,
   onOpenPostJob,
   onViewTechnician,
   onGoToApplyJobs,
+  onViewJobApplicants,
+  onEditJob,
+  onToggleJobStatus,
+  onDeleteJob,
 }: CustomerViewProps) {
   const [searchInput, setSearchInput] = useState('');
   const [appliedQuery, setAppliedQuery] = useState('');
   const [selectedType, setSelectedType] = useState<'all' | TechnicianType>('all');
+  const [confirmDeleteJob, setConfirmDeleteJob] = useState<JobPost | null>(null);
 
   const approvedTechnicians = useMemo(
     () => technicians.filter((t) => t.status === 'approved'),
@@ -83,6 +101,11 @@ export function CustomerView({
     () => jobs.filter((job) => job.status === 'open').slice(0, 6),
     [jobs]
   );
+
+  const myJobs = useMemo(() => {
+    if (!currentUserUid) return [];
+    return jobs.filter((job) => job.customerUid === currentUserUid);
+  }, [jobs, currentUserUid]);
 
   const applicantCountByJob = useMemo(() => {
     const map: Record<string, number> = {};
@@ -393,6 +416,149 @@ export function CustomerView({
         )}
       </section>
 
+      {/* Customer's Own Posted Jobs (Self-service Management) */}
+      {myJobs.length > 0 && (
+        <section className="mx-auto max-w-7xl px-4 pt-14 sm:px-6 lg:px-8">
+          <div className="flex flex-col gap-3 border-b border-gray-200 pb-4 sm:flex-row sm:items-end sm:justify-between">
+            <div>
+              <h2 className="text-2xl font-bold text-slate-900">
+                งานที่ฉันประกาศ ({myJobs.length})
+              </h2>
+              <p className="mt-1 text-sm text-gray-600">
+                ตรวจสอบรายชื่อช่างที่เข้ามาสมัคร เลือกทีมช่าง แก้ไขรายละเอียด หรือปิดรับสมัครได้ด้วยตนเอง
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={onOpenPostJob}
+              className="inline-flex items-center gap-1.5 self-start whitespace-nowrap rounded-lg bg-blue-900 px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-blue-800 sm:self-auto"
+            >
+              <Plus className="h-4 w-4" />
+              โพสต์งานใหม่
+            </button>
+          </div>
+
+          <div className="mt-6 space-y-4">
+            {myJobs.map((job) => {
+              const appCount = applicantCountByJob[job.id] || 0;
+              const isOpen = job.status === 'open';
+              const hasSelection = Boolean(job.selectedApplicationId && job.selectedTechnicianName);
+
+              return (
+                <article
+                  key={job.id}
+                  className="rounded-2xl border border-gray-200/80 bg-white p-5 shadow-xs transition-shadow hover:shadow-sm"
+                >
+                  <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs">
+                        <span className="font-semibold text-sky-700">
+                          {CATEGORY_MAP[job.category].label}
+                        </span>
+                        <span className="text-gray-300" aria-hidden="true">
+                          ·
+                        </span>
+                        <span className="text-gray-500">{job.province}</span>
+                        <span className="text-gray-300" aria-hidden="true">
+                          ·
+                        </span>
+                        <span className="text-gray-500">{formatThaiDate(job.createdAt)}</span>
+                        <span className="text-gray-300" aria-hidden="true">
+                          ·
+                        </span>
+                        <span
+                          className={`inline-flex items-center gap-1 font-semibold ${
+                            hasSelection
+                              ? 'text-emerald-700'
+                              : isOpen
+                              ? 'text-emerald-700'
+                              : 'text-gray-500'
+                          }`}
+                        >
+                          {hasSelection ? (
+                            <>
+                              <CheckCircle2 className="h-3.5 w-3.5" />
+                              เลือกช่างแล้ว: {job.selectedTechnicianName}
+                            </>
+                          ) : isOpen ? (
+                            <>
+                              <Unlock className="h-3.5 w-3.5" />
+                              เปิดรับสมัคร
+                            </>
+                          ) : (
+                            <>
+                              <Lock className="h-3.5 w-3.5" />
+                              ปิดรับสมัคร
+                            </>
+                          )}
+                        </span>
+                      </div>
+
+                      <h3 className="mt-1.5 text-base font-bold text-slate-900">{job.title}</h3>
+                      <p className="mt-1 text-sm text-gray-600">
+                        งบประมาณ{' '}
+                        <span className="font-bold text-blue-900 tabular-nums">
+                          {formatThaiCurrency(job.budget)}
+                        </span>
+                        <span className="mx-2 text-gray-300" aria-hidden="true">
+                          ·
+                        </span>
+                        ผู้สมัคร{' '}
+                        <span className="font-semibold text-slate-900 tabular-nums">
+                          {appCount} ราย
+                        </span>
+                      </p>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2 border-t border-gray-100 pt-3 lg:shrink-0 lg:border-t-0 lg:pt-0">
+                      {onViewJobApplicants && (
+                        <button
+                          type="button"
+                          onClick={() => onViewJobApplicants(job)}
+                          className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg bg-blue-900 px-3.5 py-2 text-xs font-semibold text-white transition-colors hover:bg-blue-800"
+                        >
+                          <Users className="h-3.5 w-3.5" />
+                          ดูผู้สมัคร ({appCount})
+                        </button>
+                      )}
+                      {onEditJob && (
+                        <button
+                          type="button"
+                          onClick={() => onEditJob(job)}
+                          className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg border border-gray-300 bg-white px-3 py-2 text-xs font-semibold text-gray-700 transition-colors hover:bg-gray-50"
+                        >
+                          <Pencil className="h-3.5 w-3.5" />
+                          แก้ไข
+                        </button>
+                      )}
+                      {onToggleJobStatus && (
+                        <button
+                          type="button"
+                          onClick={() => onToggleJobStatus(job.id)}
+                          className="whitespace-nowrap rounded-lg border border-gray-300 bg-white px-3 py-2 text-xs font-semibold text-gray-700 transition-colors hover:bg-gray-50"
+                        >
+                          {isOpen ? 'ปิดรับสมัคร' : 'เปิดรับอีกครั้ง'}
+                        </button>
+                      )}
+                      {onDeleteJob && (
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeleteJob(job)}
+                          className="inline-flex items-center gap-1 whitespace-nowrap rounded-lg border border-red-200 bg-white px-3 py-2 text-xs font-semibold text-red-700 transition-colors hover:bg-red-50"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                          ลบ
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+        </section>
+      )}
+
       {/* Latest Customer Job Posts */}
       <section className="mx-auto max-w-7xl px-4 pt-14 sm:px-6 lg:px-8">
         <div className="flex flex-col gap-3 border-b border-gray-200 pb-4 sm:flex-row sm:items-end sm:justify-between">
@@ -420,6 +586,9 @@ export function CustomerView({
           <div className="mt-6 divide-y divide-gray-200/80 overflow-hidden rounded-2xl border border-gray-200/80 bg-white shadow-xs">
             {openJobs.map((job) => {
               const appCount = applicantCountByJob[job.id] || 0;
+              const canManageJob = Boolean(
+                isAdmin || (currentUserUid && job.customerUid === currentUserUid)
+              );
               const prefLabel =
                 job.preferredType === 'team'
                   ? 'ต้องการทีมช่าง'
@@ -452,7 +621,17 @@ export function CustomerView({
                       <span aria-hidden="true" className="mx-2">
                         ·
                       </span>
-                      <span className="tabular-nums">มีช่างสมัครแล้ว {appCount} ราย</span>
+                      {canManageJob && onViewJobApplicants ? (
+                        <button
+                          type="button"
+                          onClick={() => onViewJobApplicants(job)}
+                          className="font-semibold text-sky-700 underline-offset-2 hover:underline tabular-nums"
+                        >
+                          มีช่างสมัครแล้ว {appCount} ราย (คลิกดู)
+                        </button>
+                      ) : (
+                        <span className="tabular-nums">มีช่างสมัครแล้ว {appCount} ราย</span>
+                      )}
                     </p>
                   </div>
 
@@ -463,13 +642,23 @@ export function CustomerView({
                         {formatThaiCurrency(job.budget)}
                       </p>
                     </div>
-                    <button
-                      type="button"
-                      onClick={onGoToApplyJobs}
-                      className="rounded-lg border border-blue-900 px-4 py-2 text-sm font-semibold text-blue-900 transition-colors hover:bg-blue-900 hover:text-white whitespace-nowrap"
-                    >
-                      สมัครรับงานนี้
-                    </button>
+                    {canManageJob && onViewJobApplicants ? (
+                      <button
+                        type="button"
+                        onClick={() => onViewJobApplicants(job)}
+                        className="rounded-lg bg-blue-900 px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-blue-800 whitespace-nowrap"
+                      >
+                        จัดการผู้สมัคร ({appCount})
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={onGoToApplyJobs}
+                        className="rounded-lg border border-blue-900 px-4 py-2 text-sm font-semibold text-blue-900 transition-colors hover:bg-blue-900 hover:text-white whitespace-nowrap"
+                      >
+                        สมัครรับงานนี้
+                      </button>
+                    )}
                   </div>
                 </div>
               );
@@ -533,6 +722,44 @@ export function CustomerView({
           })}
         </div>
       </section>
+
+      {/* Confirm Delete Own Job Modal */}
+      {confirmDeleteJob && onDeleteJob && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-xs"
+          role="dialog"
+          aria-modal="true"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setConfirmDeleteJob(null);
+          }}
+        >
+          <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-xl">
+            <h3 className="text-lg font-bold text-slate-900">ยืนยันการลบประกาศงาน</h3>
+            <p className="mt-2 text-sm text-gray-600">
+              คุณต้องการลบประกาศ &ldquo;{confirmDeleteJob.title}&rdquo; ออกจากระบบหรือไม่? การลบนี้ไม่สามารถย้อนกลับได้
+            </p>
+            <div className="mt-6 flex justify-end gap-3">
+              <button
+                type="button"
+                onClick={() => setConfirmDeleteJob(null)}
+                className="rounded-lg border border-gray-300 px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50"
+              >
+                ยกเลิก
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  onDeleteJob(confirmDeleteJob.id);
+                  setConfirmDeleteJob(null);
+                }}
+                className="rounded-lg bg-red-600 px-4 py-2 text-sm font-semibold text-white hover:bg-red-700"
+              >
+                ยืนยันลบประกาศ
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

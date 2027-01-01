@@ -1,4 +1,4 @@
-import { FormEvent, useState } from 'react';
+import { FormEvent, useEffect, useState } from 'react';
 import { X } from 'lucide-react';
 import { CATEGORIES, THAI_PROVINCES } from '../data/seed';
 import { JobPost, TechnicianType, TradeCategory } from '../types';
@@ -7,9 +7,20 @@ interface PostJobModalProps {
   isOpen: boolean;
   onClose: () => void;
   onSubmitJob: (job: Omit<JobPost, 'id' | 'status' | 'createdAt'>) => void;
+  editingJob?: JobPost | null;
+  onUpdateJob?: (
+    jobId: string,
+    job: Omit<JobPost, 'id' | 'status' | 'createdAt' | 'customerUid'>
+  ) => void;
 }
 
-export function PostJobModal({ isOpen, onClose, onSubmitJob }: PostJobModalProps) {
+export function PostJobModal({
+  isOpen,
+  onClose,
+  onSubmitJob,
+  editingJob = null,
+  onUpdateJob,
+}: PostJobModalProps) {
   const [title, setTitle] = useState('');
   const [category, setCategory] = useState<TradeCategory>('network');
   const [preferredType, setPreferredType] = useState<'any' | TechnicianType>('any');
@@ -20,7 +31,33 @@ export function PostJobModal({ isOpen, onClose, onSubmitJob }: PostJobModalProps
   const [customerPhone, setCustomerPhone] = useState('');
   const [error, setError] = useState('');
 
+  useEffect(() => {
+    if (!isOpen) return;
+    if (editingJob) {
+      setTitle(editingJob.title);
+      setCategory(editingJob.category);
+      setPreferredType(editingJob.preferredType);
+      setBudget(String(editingJob.budget));
+      setProvince(editingJob.province);
+      setDescription(editingJob.description);
+      setCustomerName(editingJob.customerName);
+      setCustomerPhone(editingJob.customerPhone);
+    } else {
+      setTitle('');
+      setCategory('network');
+      setPreferredType('any');
+      setBudget('');
+      setProvince('กรุงเทพมหานคร');
+      setDescription('');
+      setCustomerName('');
+      setCustomerPhone('');
+    }
+    setError('');
+  }, [isOpen, editingJob]);
+
   if (!isOpen) return null;
+
+  const isEditing = Boolean(editingJob);
 
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
@@ -34,7 +71,7 @@ export function PostJobModal({ isOpen, onClose, onSubmitJob }: PostJobModalProps
       return;
     }
     setError('');
-    onSubmitJob({
+    const payload = {
       title: title.trim(),
       category,
       preferredType,
@@ -43,12 +80,12 @@ export function PostJobModal({ isOpen, onClose, onSubmitJob }: PostJobModalProps
       description: description.trim(),
       customerName: customerName.trim(),
       customerPhone: customerPhone.trim(),
-    });
-    setTitle('');
-    setBudget('');
-    setDescription('');
-    setCustomerName('');
-    setCustomerPhone('');
+    };
+    if (editingJob && onUpdateJob) {
+      onUpdateJob(editingJob.id, payload);
+    } else {
+      onSubmitJob(payload);
+    }
     onClose();
   };
 
@@ -66,10 +103,12 @@ export function PostJobModal({ isOpen, onClose, onSubmitJob }: PostJobModalProps
         <div className="flex items-center justify-between border-b border-gray-200 px-6 py-4">
           <div>
             <h2 id="post-job-modal-title" className="text-lg font-bold text-blue-900">
-              โพสต์ประกาศหาช่าง / ทีมช่าง
+              {isEditing ? 'แก้ไขประกาศหาช่าง' : 'โพสต์ประกาศหาช่าง / ทีมช่าง'}
             </h2>
             <p className="mt-0.5 text-sm text-gray-500">
-              ระบุรายละเอียดงานเพื่อให้ช่างที่มีความเชี่ยวชาญเข้ามาสมัครรับงาน
+              {isEditing
+                ? 'ปรับปรุงรายละเอียดงาน งบประมาณ หรือข้อมูลติดต่อของคุณ'
+                : 'ระบุรายละเอียดงานเพื่อให้ช่างที่มีความเชี่ยวชาญเข้ามาสมัครรับงาน'}
             </p>
           </div>
           <button
@@ -231,7 +270,7 @@ export function PostJobModal({ isOpen, onClose, onSubmitJob }: PostJobModalProps
               type="submit"
               className="rounded-lg bg-blue-900 px-6 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-blue-800"
             >
-              ลงประกาศหาช่าง
+              {isEditing ? 'บันทึกการแก้ไข' : 'ลงประกาศหาช่าง'}
             </button>
           </div>
         </form>
