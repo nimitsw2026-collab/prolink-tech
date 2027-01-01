@@ -1,0 +1,333 @@
+import { CategoryMeta, JobApplication, JobPost, TechnicianProfile } from '../types';
+
+export const IMAGE_ASSETS = {
+  heroTeam: '/src/assets/images/hero_tech_team_1798765285762.jpg',
+  networkRack: '/src/assets/images/work_network_rack_1798765286661.jpg',
+  cctvInstall: '/src/assets/images/work_cctv_install_1798765285402.jpg',
+  computerLab: '/src/assets/images/work_computer_lab_1798765287480.jpg',
+  accessControl: '/src/assets/images/work_access_control_1798765285990.jpg',
+  electricalPanel: '/src/assets/images/work_electrical_panel_1798765287192.jpg',
+};
+
+export const CATEGORIES: CategoryMeta[] = [
+  {
+    id: 'network',
+    label: 'ช่างเน็ตเวิร์ค (Network)',
+    shortLabel: 'เน็ตเวิร์ค',
+    englishName: 'Network',
+    sampleImage: IMAGE_ASSETS.networkRack,
+  },
+  {
+    id: 'cctv',
+    label: 'ช่างกล้องวงจรปิด (CCTV)',
+    shortLabel: 'กล้องวงจรปิด',
+    englishName: 'CCTV',
+    sampleImage: IMAGE_ASSETS.cctvInstall,
+  },
+  {
+    id: 'computer',
+    label: 'ช่างคอมพิวเตอร์ (Computer)',
+    shortLabel: 'คอมพิวเตอร์',
+    englishName: 'Computer',
+    sampleImage: IMAGE_ASSETS.computerLab,
+  },
+  {
+    id: 'access_control',
+    label: 'ช่าง Access Control',
+    shortLabel: 'Access Control',
+    englishName: 'Access Control',
+    sampleImage: IMAGE_ASSETS.accessControl,
+  },
+  {
+    id: 'electrical',
+    label: 'ช่างไฟฟ้า (Electrical)',
+    shortLabel: 'ไฟฟ้า',
+    englishName: 'Electrical',
+    sampleImage: IMAGE_ASSETS.electricalPanel,
+  },
+];
+
+export const CATEGORY_MAP: Record<CategoryMeta['id'], CategoryMeta> = CATEGORIES.reduce(
+  (acc, item) => {
+    acc[item.id] = item;
+    return acc;
+  },
+  {} as Record<CategoryMeta['id'], CategoryMeta>
+);
+
+export const THAI_PROVINCES = [
+  'กรุงเทพมหานคร',
+  'นนทบุรี',
+  'ปทุมธานี',
+  'สมุทรปราการ',
+  'สมุทรสาคร',
+  'นครปฐม',
+  'ชลบุรี',
+  'ระยอง',
+  'ฉะเชิงเทรา',
+  'พระนครศรีอยุธยา',
+  'เชียงใหม่',
+  'เชียงราย',
+  'ขอนแก่น',
+  'นครราชสีมา',
+  'อุดรธานี',
+  'ภูเก็ต',
+  'สงขลา',
+  'สุราษฎร์ธานี',
+  'ทั่วประเทศ (ออกหน้างานต่างจังหวัด)',
+];
+
+export const PORTFOLIO_PRESETS = [
+  { label: 'ตู้แร็คและระบบเน็ตเวิร์ค', url: IMAGE_ASSETS.networkRack },
+  { label: 'ติดตั้งกล้องวงจรปิด IP CCTV', url: IMAGE_ASSETS.cctvInstall },
+  { label: 'ซ่อมและติดตั้งระบบคอมพิวเตอร์', url: IMAGE_ASSETS.computerLab },
+  { label: 'ระบบสแกนหน้า Access Control', url: IMAGE_ASSETS.accessControl },
+  { label: 'ตู้เมนไฟฟ้าและระบบจ่ายไฟ', url: IMAGE_ASSETS.electricalPanel },
+  { label: 'ทีมช่างหน้างานสำนักงาน', url: IMAGE_ASSETS.heroTeam },
+];
+
+export const SEED_TECHNICIANS: TechnicianProfile[] = [
+  {
+    id: 'tech-01',
+    name: 'ทีมช่างไทยเน็ตเวิร์ค โปร',
+    type: 'team',
+    teamSize: 5,
+    categories: ['network', 'cctv'],
+    phone: '081-452-8890',
+    lineId: '@thainetworkpro',
+    serviceArea: 'กรุงเทพมหานคร, นนทบุรี, สมุทรปราการ',
+    experienceYears: 9,
+    bio: 'ทีมวิศวกรและช่างเดินสายระบบ LAN Cat6, Fiber Optic และจัดตู้ Rack ระดับองค์กร พร้อมออกใบเสนอราคาและทดสอบสัญญาณด้วยเครื่อง Fluke Test ทุกจุด รองรับงานสำนักงาน คลังสินค้า และโรงงานขนาดกลางถึงใหญ่',
+    portfolio: [
+      {
+        id: 'pf-01-1',
+        title: 'จัดระเบียบตู้ Rack 42U และเดินสาย Cat6 จำนวน 96 จุด',
+        description: 'อาคารสำนักงานย่านสาทร พร้อมติด Label ระบุพอร์ตและส่งมอบผังระบบครบชุด',
+        imageUrl: IMAGE_ASSETS.networkRack,
+        completedYear: '2026',
+      },
+      {
+        id: 'pf-01-2',
+        title: 'ระบบเครือข่ายหลักเชื่อมต่อกล้อง IP 32 ตัว',
+        description: 'คลังสินค้าบางนา-ตราด แยก VLAN และตั้งค่า PoE Switch สำรองไฟ',
+        imageUrl: IMAGE_ASSETS.heroTeam,
+        completedYear: '2026',
+      },
+    ],
+    status: 'approved',
+    featured: true,
+    updatedAt: '2026-12-20',
+  },
+  {
+    id: 'tech-02',
+    name: 'ช่างสมศักดิ์ รักษาความปลอดภัย',
+    type: 'individual',
+    teamSize: 1,
+    categories: ['cctv', 'access_control'],
+    phone: '089-231-5541',
+    lineId: 'somsak_cctv',
+    serviceArea: 'กรุงเทพมหานคร, ปทุมธานี',
+    experienceYears: 7,
+    bio: 'รับติดตั้งและซ่อมบำรุงกล้องวงจรปิด IP Camera, กล้องไร้สาย, เครื่องบันทึก NVR/DVR ดูผ่านมือถือได้ทุกที่ งานเดินท่อ EMT/PVC เรียบร้อย ไม่เจาะผนังเสียหาย พร้อมสอนการใช้งานจนจบงาน',
+    portfolio: [
+      {
+        id: 'pf-02-1',
+        title: 'ติดตั้งกล้องโดม IP CCTV 8 จุด โถงสำนักงาน',
+        description: 'เดินท่อร้อยสายซ่อนแนวฝ้า พร้อมระบบสำรองไฟ UPS ดูย้อนหลังได้ 30 วัน',
+        imageUrl: IMAGE_ASSETS.cctvInstall,
+        completedYear: '2026',
+      },
+    ],
+    status: 'approved',
+    featured: true,
+    updatedAt: '2026-12-18',
+  },
+  {
+    id: 'tech-03',
+    name: 'ทีมวิศวกรไฟฟ้าสยามเพาเวอร์',
+    type: 'team',
+    teamSize: 8,
+    categories: ['electrical', 'access_control'],
+    phone: '086-774-1200',
+    lineId: '@siampower_elec',
+    serviceArea: 'ชลบุรี, ระยอง, ฉะเชิงเทรา, สมุทรปราการ',
+    experienceYears: 12,
+    bio: 'ทีมช่างไฟฟ้ามีใบอนุญาตถูกต้อง รับงานติดตั้งตู้ MDB, ตู้คอนซูเมอร์, ระบบไฟฟ้า 3 เฟส, ระบบสายดิน, ไฟแสงสว่างอาคาร และการตรวจสอบระบบไฟฟ้าประจำปีตามมาตรฐาน วสท.',
+    portfolio: [
+      {
+        id: 'pf-03-1',
+        title: 'ประกอบและติดตั้งตู้โหลดเซ็นเตอร์ 3 เฟส 250A',
+        description: 'โรงงานผลิตชิ้นส่วน จ.ชลบุรี จัดเรียงสายแยกสีชัดเจนพร้อมระบบกันไฟดูด RCBO',
+        imageUrl: IMAGE_ASSETS.electricalPanel,
+        completedYear: '2026',
+      },
+    ],
+    status: 'approved',
+    featured: true,
+    updatedAt: '2026-12-22',
+  },
+  {
+    id: 'tech-04',
+    name: 'ช่างกิตติพงศ์ ไอทีเซอร์วิส',
+    type: 'individual',
+    teamSize: 1,
+    categories: ['computer', 'network'],
+    phone: '092-618-4032',
+    lineId: 'kitti_itfix',
+    serviceArea: 'กรุงเทพมหานคร, นครปฐม, สมุทรสาคร',
+    experienceYears: 6,
+    bio: 'ให้บริการซ่อมคอมพิวเตอร์ตั้งโต๊ะ โน้ตบุ๊ก อัปเกรด SSD/RAM วางระบบแชร์ไฟล์ NAS ในสำนักงาน ลงโปรแกรมลิขสิทธิ์และแก้ไขปัญหาไวรัส พร้อมบริการดูแลเครื่องรายเดือนสำหรับออฟฟิศขนาดเล็ก',
+    portfolio: [
+      {
+        id: 'pf-04-1',
+        title: 'จัดเซ็ตเวิร์กสเตชันออกแบบ 12 เครื่อง พร้อมระบบสำรองข้อมูล',
+        description: 'บริษัทออกแบบย่านอารีย์ เดินสายใต้โต๊ะเรียบร้อยและตั้งค่า Backup อัตโนมัติ',
+        imageUrl: IMAGE_ASSETS.computerLab,
+        completedYear: '2026',
+      },
+    ],
+    status: 'approved',
+    featured: false,
+    updatedAt: '2026-12-15',
+  },
+  {
+    id: 'tech-05',
+    name: 'ทีมสมาร์ทคีย์ ซีเคียวริตี้',
+    type: 'team',
+    teamSize: 4,
+    categories: ['access_control', 'cctv', 'network'],
+    phone: '084-909-3318',
+    lineId: '@smartkey_th',
+    serviceArea: 'กรุงเทพมหานคร, เชียงใหม่, ขอนแก่น',
+    experienceYears: 8,
+    bio: 'เชี่ยวชาญระบบควบคุมการเข้า-ออกประตู (Access Control) สแกนใบหน้า สแกนลายนิ้วมือ คีย์การ์ด กลอนแม่เหล็ก และประตูอัตโนมัติ เชื่อมต่อระบบลงเวลาเข้างานสำหรับฝ่าย HR',
+    portfolio: [
+      {
+        id: 'pf-05-1',
+        title: 'ระบบสแกนใบหน้าเชื่อมต่อประตูกระจก 6 จุด',
+        description: 'สำนักงานกฎหมายย่านอโศก เชื่อมต่อรายงานเวลาเข้า-ออกผ่านเครือข่าย LAN',
+        imageUrl: IMAGE_ASSETS.accessControl,
+        completedYear: '2026',
+      },
+    ],
+    status: 'approved',
+    featured: false,
+    updatedAt: '2026-12-19',
+  },
+  {
+    id: 'tech-06',
+    name: 'ช่างณัฐวุฒิ โฮมอิเล็กทริก',
+    type: 'individual',
+    teamSize: 1,
+    categories: ['electrical', 'computer'],
+    phone: '095-330-7715',
+    lineId: 'nattawut_elec',
+    serviceArea: 'เชียงใหม่, ลำพูน',
+    experienceYears: 5,
+    bio: 'รับเดินไฟบ้าน อาคารพาณิชย์ เปลี่ยนตู้คอนซูเมอร์ ติดตั้งสายดิน เครื่องทำน้ำอุ่น และจุดชาร์จรถยนต์ไฟฟ้า EV Charger พร้อมแก้ไขปัญหาไฟรั่วไฟตกในพื้นที่ภาคเหนือ',
+    portfolio: [
+      {
+        id: 'pf-06-1',
+        title: 'ปรับปรุงตู้เมนไฟฟ้าและระบบสายดินอาคาร 3 ชั้น',
+        description: 'โฮมออฟฟิศ อ.เมืองเชียงใหม่ เปลี่ยนเบรกเกอร์กันดูดและจัดหมวดหมู่สายใหม่ทั้งหมด',
+        imageUrl: IMAGE_ASSETS.electricalPanel,
+        completedYear: '2026',
+      },
+    ],
+    status: 'pending',
+    featured: false,
+    updatedAt: '2026-12-28',
+  },
+];
+
+export const SEED_JOBS: JobPost[] = [
+  {
+    id: 'job-01',
+    title: 'เดินสาย LAN Cat6 จำนวน 24 จุด และจัดตู้ Rack สำนักงานใหม่',
+    category: 'network',
+    preferredType: 'team',
+    description:
+      'ต้องการทีมช่างเข้าเดินสายแลนสำหรับออฟฟิศชั้น 8 พื้นที่ 180 ตร.ม. พร้อมเข้าหัว RJ45, Patch Panel และทดสอบสัญญาณทุกจุด มีแบบแปลนตำแหน่งโต๊ะให้เรียบร้อย',
+    budget: 35000,
+    province: 'กรุงเทพมหานคร',
+    customerName: 'คุณพิมพ์ชนก (บจก. สยามโลจิสติกส์)',
+    customerPhone: '081-998-2140',
+    status: 'open',
+    createdAt: '2026-12-29',
+  },
+  {
+    id: 'job-02',
+    title: 'ติดตั้งกล้องวงจรปิด IP CCTV 12 ตัว พร้อมเดินท่อภายนอกอาคาร',
+    category: 'cctv',
+    preferredType: 'any',
+    description:
+      'โกดังสินค้าต้องการติดตั้งกล้องความละเอียด 4MP จำนวน 12 ตัว รอบอาคารและภายในลานโหลดสินค้า ต้องการภาพสีกลางคืนและเชื่อมต่อดูผ่านมือถือผู้จัดการได้ 4 เครื่อง',
+    budget: 48000,
+    province: 'สมุทรปราการ',
+    customerName: 'คุณธนกร (คลังสินค้าบางพลี)',
+    customerPhone: '089-550-7821',
+    status: 'open',
+    createdAt: '2026-12-28',
+  },
+  {
+    id: 'job-03',
+    title: 'ติดตั้งระบบสแกนใบหน้าเข้า-ออกประตูกระจก 2 บาน',
+    category: 'access_control',
+    preferredType: 'individual',
+    description:
+      'ออฟฟิศคลินิกต้องการติดตั้งเครื่องสแกนใบหน้าพร้อมกลอนแม่เหล็กไฟฟ้า ปุ่มกดออก และเชื่อมข้อมูลเวลาทำงานออกเป็นไฟล์ Excel สำหรับฝ่ายบุคคล',
+    budget: 18500,
+    province: 'นนทบุรี',
+    customerName: 'คุณกนกวรรณ (เวลเนสคลินิก)',
+    customerPhone: '094-112-6635',
+    status: 'open',
+    createdAt: '2026-12-27',
+  },
+  {
+    id: 'job-04',
+    title: 'ตรวจสอบระบบไฟฟ้าและเปลี่ยนตู้คอนซูเมอร์ 3 เฟส อาคารพาณิชย์',
+    category: 'electrical',
+    preferredType: 'team',
+    description:
+      'อาคารพาณิชย์ 2 คูหา รีโนเวทเป็นคาเฟ่และห้องประชุม ต้องการแยกวงจรแอร์และปลั๊กไฟใหม่ พร้อมติดตั้งเบรกเกอร์กันดูดและวัดค่าความต้านทานสายดิน',
+    budget: 42000,
+    province: 'ชลบุรี',
+    customerName: 'คุณภาคภูมิ (คาเฟ่ศรีราชา)',
+    customerPhone: '086-441-9023',
+    status: 'open',
+    createdAt: '2026-12-26',
+  },
+  {
+    id: 'job-05',
+    title: 'ซ่อมและอัปเกรด SSD คอมพิวเตอร์สำนักงาน 10 เครื่อง',
+    category: 'computer',
+    preferredType: 'any',
+    description:
+      'เครื่องคอมพิวเตอร์ทำงานช้า ต้องการอัปเกรด SSD 512GB โคลนข้อมูลเดิมไม่ให้ไฟล์หาย และทำความสะอาดซิลิโคนระบายความร้อน นัดเข้าทำวันเสาร์-อาทิตย์',
+    budget: 15000,
+    province: 'กรุงเทพมหานคร',
+    customerName: 'คุณวิชัย (สำนักงานบัญชีเจริญกรุง)',
+    customerPhone: '090-312-4489',
+    status: 'open',
+    createdAt: '2026-12-25',
+  },
+];
+
+export const SEED_APPLICATIONS: JobApplication[] = [
+  {
+    id: 'app-01',
+    jobId: 'job-01',
+    technicianId: 'tech-01',
+    technicianName: 'ทีมช่างไทยเน็ตเวิร์ค โปร',
+    message: 'พร้อมเข้าสำรวจหน้างานฟรีวันพรุ่งนี้ครับ มีเครื่อง Fluke ทดสอบสายให้ครบทุกจุด',
+    createdAt: '2026-12-29',
+  },
+  {
+    id: 'app-02',
+    jobId: 'job-02',
+    technicianId: 'tech-02',
+    technicianName: 'ช่างสมศักดิ์ รักษาความปลอดภัย',
+    message: 'มีประสบการณ์ติดตั้งกล้องโกดังสูงเกิน 6 เมตร พร้อมรับประกันงานติดตั้ง 1 ปีครับ',
+    createdAt: '2026-12-29',
+  },
+];

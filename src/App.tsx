@@ -1,0 +1,549 @@
+import { useEffect, useState } from 'react';
+import { CheckCircle2, Info, Lock, X } from 'lucide-react';
+import { User as FirebaseUser, onAuthStateChanged, signOut } from 'firebase/auth';
+import {
+  addDoc,
+  collection,
+  deleteDoc,
+  doc,
+  onSnapshot,
+  setDoc,
+  updateDoc,
+  writeBatch,
+} from 'firebase/firestore';
+import { AdminView } from './components/AdminView';
+import { AuthModal } from './components/AuthModal';
+import { CustomerView } from './components/CustomerView';
+import { Footer } from './components/Footer';
+import { Navbar } from './components/Navbar';
+import { PostJobModal } from './components/PostJobModal';
+import { TechnicianDetailModal } from './components/TechnicianDetailModal';
+import { TechnicianView } from './components/TechnicianView';
+import { auth, db } from './firebase';
+import {
+  ApprovalStatus,
+  JobApplication,
+  JobPost,
+  TechnicianProfile,
+  ToastMessage,
+  TradeCategory,
+  UserRole,
+} from './types';
+
+const ADMIN_EMAIL = 'nimitsw2026@gmail.com';
+
+const isAdminUser = (currentUser: FirebaseUser | null): boolean =>
+  currentUser?.email?.trim().toLowerCase() === ADMIN_EMAIL ||
+  (currentUser?.providerData?.some((p) => p.email?.trim().toLowerCase() === ADMIN_EMAIL) ?? false);
+
+type PendingAction = null | 'postJob' | 'technicianProfile' | 'technicianJobs';
+
+function sortByDateDesc<T extends { createdAt?: string; updatedAt?: string }>(items: T[]): T[] {
+  return [...items].sort((a, b) => {
+    const aVal = a.createdAt || a.updatedAt || '';
+    const bVal = b.createdAt || b.updatedAt || '';
+    return bVal.localeCompare(aVal);
+  });
+}
+
+export default function App() {
+  const [activeRole, setActiveRole] = useState<UserRole>('customer');
+  const [techDefaultTab, setTechDefaultTab] = useState<'profile' | 'jobs'>('profile');
+  const [selectedCategory, setSelectedCategory] = useState<'all' | TradeCategory>('all');
+
+  // Firebase Auth state
+  const [user, setUser] = useState<FirebaseUser | null>(null);
+  const [authReady, setAuthReady] = useState(false);
+  const [isAuthOpen, setIsAuthOpen] = useState(false);
+  const [authReason, setAuthReason] = useState<string | null>(null);
+  const [pendingAction, setPendingAction] = useState<PendingAction>(null);
+
+  const isAdmin = isAdminUser(user);
+
+  // Real-time Firestore state
+  const [technicians, setTechnicians] = useState<TechnicianProfile[]>([]);
+  const [jobs, setJobs] = useState<JobPost[]>([]);
+  const [applications, setApplications] = useState<JobApplication[]>([]);
+  const [activeTechId, setActiveTechId] = useState<string>('');
+  const [loadingMap, setLoadingMap] = useState({
+    technicians: true,
+    jobs: true,
+    applications: true,
+  });
+  const [dbError, setDbError] = useState<string | null>(null);
+
+  // Modals & notifications
+  const [isPostJobOpen, setIsPostJobOpen] = useState(false);
+  const [viewingTech, setViewingTech] = useState<TechnicianProfile | null>(null);
+  const [toast, setToast] = useState<ToastMessage | null>(null);
+
+  const isLoading = loadingMap.technicians || loadingMap.jobs || loadingMap.applications;
+
+  const showToast = (text: string, tone: ToastMessage['tone'] = 'success') => {
+    const id = `toast-${Date.now()}`;
+    setToast({ id, text, tone });
+    window.setTimeout(() => {
+      setToast((curr) => (curr?.id === id ? null : curr));
+    }, 3500);
+  };
+
+  const openAuthPrompt = (reason: string | null = null, nextAction: PendingAction = null) => {
+    setAuthReason(reason);
+    setPendingAction(nextAction);
+    setIsAuthOpen(true);
+  };
+
+  // Track Firebase Authentication state persistently across refreshes
+  useEffect(() => {
+    const unsubscribe = onAuthStateChanged(auth, (currentUser) => {
+      setUser(currentUser);
+      setAuthReady(true);
+      if (!isAdminUser(currentUser)) {
+        setActiveRole((curr) => (curr === 'admin' ? 'customer' : curr));
+      }
+    });
+    return () => unsubscribe();
+  }, []);
+
+  // Real-time listeners for technicians, jobs, and applications
+  useEffect(() => {
+    const handleListenError = (collectionName: string, err: unknown) => {
+      console.error(`Firestore ${collectionName} listener error:`, err);
+      const message = err instanceof Error ? err.message : 'ไม่สามารถเชื่อมต่อฐานข้อมูลได้';
+      setDbError(`เกิดข้อผิดพลาดในการเชื่อมต่อ Firestore (${collectionName}): ${message}`);
+      setLoadingMap((prev) => ({ ...prev, [collectionName]: false }));
+    };
+
+    const unsubTechnicians = onSnapshot(
+      collection(db, 'technicians'),
+      (snapshot) => {
+        const rows = snapshot.docs.map((docSnap) => {
+          const data = docSnap.data() as Omit<TechnicianProfile, 'id'>;
+          return { ...data, id: docSnap.id };
+        });
+        setTechnicians(sortByDateDesc(rows));
+        setLoadingMap((prev) => ({ ...prev, technicians: false }));
+        setDbError(null);
+      },
+      (err) => handleListenError('technicians', err)
+    );
+
+    const unsubJobs = onSnapshot(
+      collection(db, 'jobs'),
+      (snapshot) => {
+        const rows = snapshot.docs.map((docSnap) => {
+          const data = docSnap.data() as Omit<JobPost, 'id'>;
+          return { ...data, id: docSnap.id };
+        });
+        setJobs(sortByDateDesc(rows));
+        setLoadingMap((prev) => ({ ...prev, jobs: false }));
+        setDbError(null);
+      },
+      (err) => handleListenError('jobs', err)
+    );
+
+    const unsubApplications = onSnapshot(
+      collection(db, 'applications'),
+      (snapshot) => {
+        const rows = snapshot.docs.map((docSnap) => {
+          const data = docSnap.data() as Omit<JobApplication, 'id'>;
+          return { ...data, id: docSnap.id };
+        });
+        setApplications(sortByDateDesc(rows));
+        setLoadingMap((prev) => ({ ...prev, applications: false }));
+        setDbError(null);
+      },
+      (err) => handleListenError('applications', err)
+    );
+
+    return () => {
+      unsubTechnicians();
+      unsubJobs();
+      unsubApplications();
+    };
+  }, []);
+
+  // Safely sync activeTechId to a profile the current user owns (or any profile for admin)
+  useEffect(() => {
+    if (!user) {
+      setActiveTechId('');
+      return;
+    }
+    const manageable = isAdmin
+      ? technicians
+      : technicians.filter((t) => t.ownerUid === user.uid);
+    setActiveTechId((curr) => {
+      if (curr && manageable.some((t) => t.id === curr)) {
+        return curr;
+      }
+      return manageable[0]?.id ?? '';
+    });
+  }, [technicians, user, isAdmin]);
+
+  const handleAuthSuccess = () => {
+    setIsAuthOpen(false);
+    const action = pendingAction;
+    setAuthReason(null);
+    setPendingAction(null);
+    showToast('เข้าสู่ระบบเรียบร้อยแล้ว');
+
+    if (action === 'postJob') {
+      setIsPostJobOpen(true);
+    } else if (action === 'technicianProfile') {
+      setTechDefaultTab('profile');
+      setActiveRole('technician');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    } else if (action === 'technicianJobs') {
+      setTechDefaultTab('jobs');
+      setActiveRole('technician');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+  };
+
+  const handleSignOut = async () => {
+    try {
+      await signOut(auth);
+      setActiveRole('customer');
+      setIsPostJobOpen(false);
+      showToast('ออกจากระบบเรียบร้อยแล้ว', 'info');
+    } catch (err) {
+      console.error('Error signing out:', err);
+      showToast('ไม่สามารถออกจากระบบได้ กรุณาลองใหม่', 'warning');
+    }
+  };
+
+  const handleChangeRole = (role: UserRole) => {
+    if (role === 'admin' && !isAdmin) {
+      showToast('หน้านี้สงวนสิทธิ์เฉพาะผู้ดูแลระบบเท่านั้น', 'warning');
+      return;
+    }
+    if (role === 'technician' && !user) {
+      openAuthPrompt(
+        'กรุณาเข้าสู่ระบบก่อนจึงจะสามารถสร้างหรือแก้ไขโปรไฟล์ช่างของคุณได้',
+        'technicianProfile'
+      );
+      return;
+    }
+    setActiveRole(role);
+    if (role !== 'technician') {
+      setTechDefaultTab('profile');
+    }
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const handleRequestPostJob = () => {
+    if (!user) {
+      openAuthPrompt('กรุณาเข้าสู่ระบบหรือสมัครสมาชิกก่อนลงประกาศหาช่าง', 'postJob');
+      return;
+    }
+    setIsPostJobOpen(true);
+  };
+
+  const handleGoToApplyJobs = () => {
+    if (!user) {
+      openAuthPrompt('กรุณาเข้าสู่ระบบก่อนสมัครรับงานจากลูกค้า', 'technicianJobs');
+      return;
+    }
+    setTechDefaultTab('jobs');
+    setActiveRole('technician');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const handleSubmitJob = async (jobData: Omit<JobPost, 'id' | 'status' | 'createdAt'>) => {
+    if (!user) {
+      openAuthPrompt('กรุณาเข้าสู่ระบบก่อนลงประกาศหาช่าง', 'postJob');
+      return;
+    }
+    try {
+      await addDoc(collection(db, 'jobs'), {
+        ...jobData,
+        customerUid: user.uid,
+        status: 'open',
+        createdAt: new Date().toISOString().slice(0, 10),
+      });
+      showToast('ลงประกาศหาช่างเรียบร้อยแล้ว ช่างสามารถเข้ามาสมัครรับงานได้ทันที');
+    } catch (err) {
+      console.error('Error adding job:', err);
+      showToast('ไม่สามารถบันทึกประกาศงานได้ กรุณาตรวจสอบการตั้งค่าสิทธิ์ Firestore', 'warning');
+    }
+  };
+
+  const handleSaveProfile = async (profile: TechnicianProfile, isNew: boolean) => {
+    if (!user) {
+      openAuthPrompt('กรุณาเข้าสู่ระบบก่อนบันทึกโปรไฟล์ช่าง', 'technicianProfile');
+      return;
+    }
+    const { id, ...profileData } = profile;
+    try {
+      if (isNew) {
+        const docId = id || `tech-${Date.now()}`;
+        await setDoc(doc(db, 'technicians', docId), {
+          ...profileData,
+          ownerUid: user.uid,
+        });
+        setActiveTechId(docId);
+        showToast(`สร้างโปรไฟล์ "${profile.name}" และบันทึกข้อมูลเรียบร้อยแล้ว`);
+      } else {
+        const existing = technicians.find((t) => t.id === id);
+        if (existing && !isAdmin && existing.ownerUid !== user.uid) {
+          showToast('คุณสามารถแก้ไขได้เฉพาะโปรไฟล์ของตนเองเท่านั้น', 'warning');
+          return;
+        }
+        await updateDoc(doc(db, 'technicians', id), {
+          ...profileData,
+          ownerUid: existing?.ownerUid || user.uid,
+        });
+        showToast(`บันทึกการแก้ไขโปรไฟล์ "${profile.name}" เรียบร้อยแล้ว`);
+      }
+    } catch (err) {
+      console.error('Error saving technician profile:', err);
+      showToast('ไม่สามารถบันทึกโปรไฟล์ลง Firestore ได้ กรุณาลองใหม่อีกครั้ง', 'warning');
+    }
+  };
+
+  const handleApplyJob = async (jobId: string, technician: TechnicianProfile, message: string) => {
+    if (!user) {
+      openAuthPrompt('กรุณาเข้าสู่ระบบก่อนสมัครรับงาน', 'technicianJobs');
+      return;
+    }
+    const exists = applications.some(
+      (app) => app.jobId === jobId && app.technicianId === technician.id
+    );
+    if (exists) {
+      showToast('โปรไฟล์นี้ได้สมัครรับงานดังกล่าวไว้แล้ว', 'info');
+      return;
+    }
+    try {
+      await addDoc(collection(db, 'applications'), {
+        jobId,
+        technicianId: technician.id,
+        technicianName: technician.name,
+        applicantUid: user.uid,
+        message,
+        createdAt: new Date().toISOString().slice(0, 10),
+      });
+      showToast(`สมัครรับงานในนาม "${technician.name}" เรียบร้อยแล้ว`);
+    } catch (err) {
+      console.error('Error applying for job:', err);
+      showToast('ไม่สามารถส่งใบสมัครได้ กรุณาตรวจสอบการเชื่อมต่อ Firestore', 'warning');
+    }
+  };
+
+  const handleUpdateTechStatus = async (id: string, status: ApprovalStatus) => {
+    if (!isAdmin) return;
+    try {
+      await updateDoc(doc(db, 'technicians', id), { status });
+      const label = status === 'approved' ? 'อนุมัติโปรไฟล์' : 'ระงับการใช้งาน';
+      showToast(`${label}เรียบร้อยแล้ว ข้อมูลอัปเดตไปยังหน้าลูกค้าทันที`);
+    } catch (err) {
+      console.error('Error updating technician status:', err);
+      showToast('ไม่สามารถอัปเดตสถานะช่างได้', 'warning');
+    }
+  };
+
+  const handleToggleFeatured = async (id: string) => {
+    if (!isAdmin) return;
+    const target = technicians.find((t) => t.id === id);
+    if (!target) return;
+    const nextFeatured = !target.featured;
+    try {
+      await updateDoc(doc(db, 'technicians', id), { featured: nextFeatured });
+      showToast(
+        nextFeatured
+          ? `ตั้ง "${target.name}" เป็นโปรไฟล์แนะนำในหน้าแรกแล้ว`
+          : `ยกเลิกสถานะแนะนำของ "${target.name}" แล้ว`,
+        'info'
+      );
+    } catch (err) {
+      console.error('Error toggling featured:', err);
+      showToast('ไม่สามารถเปลี่ยนสถานะแนะนำได้', 'warning');
+    }
+  };
+
+  const handleToggleJobStatus = async (id: string) => {
+    if (!isAdmin) return;
+    const target = jobs.find((j) => j.id === id);
+    if (!target) return;
+    const nextStatus = target.status === 'open' ? 'closed' : 'open';
+    try {
+      await updateDoc(doc(db, 'jobs', id), { status: nextStatus });
+      showToast(
+        nextStatus === 'closed'
+          ? 'ปิดรับสมัครงานนี้เรียบร้อยแล้ว'
+          : 'เปิดรับสมัครงานนี้อีกครั้งแล้ว',
+        'info'
+      );
+    } catch (err) {
+      console.error('Error toggling job status:', err);
+      showToast('ไม่สามารถเปลี่ยนสถานะประกาศงานได้', 'warning');
+    }
+  };
+
+  const handleDeleteJob = async (id: string) => {
+    if (!isAdmin) return;
+    try {
+      await deleteDoc(doc(db, 'jobs', id));
+      const relatedApps = applications.filter((app) => app.jobId === id);
+      if (relatedApps.length > 0) {
+        const batch = writeBatch(db);
+        relatedApps.forEach((app) => {
+          batch.delete(doc(db, 'applications', app.id));
+        });
+        await batch.commit();
+      }
+      showToast('ลบโพสต์งานออกจากระบบเรียบร้อยแล้ว', 'warning');
+    } catch (err) {
+      console.error('Error deleting job:', err);
+      showToast('ไม่สามารถลบโพสต์งานได้', 'warning');
+    }
+  };
+
+  const pendingCount = isAdmin ? technicians.filter((t) => t.status === 'pending').length : 0;
+
+  return (
+    <div className="flex min-h-screen flex-col bg-gray-50 text-slate-900">
+      <Navbar
+        activeRole={activeRole}
+        user={user}
+        isAdmin={isAdmin}
+        onChangeRole={handleChangeRole}
+        onOpenAuth={() => openAuthPrompt(null, null)}
+        onSignOut={handleSignOut}
+        pendingCount={pendingCount}
+      />
+
+      <main className="flex-1">
+        {dbError && (
+          <div className="mx-auto max-w-7xl px-4 pt-4 sm:px-6 lg:px-8">
+            <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">
+              {dbError}
+            </div>
+          </div>
+        )}
+
+        {(isLoading || !authReady) && (
+          <div className="mx-auto max-w-7xl px-4 pt-6 sm:px-6 lg:px-8">
+            <div className="rounded-xl border border-sky-200 bg-sky-50 px-4 py-3 text-sm text-blue-900">
+              กำลังโหลดข้อมูลล่าสุด...
+            </div>
+          </div>
+        )}
+
+        {activeRole === 'customer' && (
+          <CustomerView
+            technicians={technicians}
+            jobs={jobs}
+            applications={applications}
+            selectedCategory={selectedCategory}
+            onSelectCategory={setSelectedCategory}
+            onOpenPostJob={handleRequestPostJob}
+            onViewTechnician={(tech) => setViewingTech(tech)}
+            onGoToApplyJobs={handleGoToApplyJobs}
+          />
+        )}
+
+        {activeRole === 'technician' &&
+          (user ? (
+            <TechnicianView
+              technicians={technicians}
+              currentUserUid={user.uid}
+              isAdmin={isAdmin}
+              activeTechId={activeTechId}
+              onChangeActiveTechId={setActiveTechId}
+              onSaveProfile={handleSaveProfile}
+              jobs={jobs}
+              applications={applications}
+              onApplyJob={handleApplyJob}
+              onNotify={showToast}
+              defaultTab={techDefaultTab}
+            />
+          ) : (
+            <div className="mx-auto max-w-xl px-4 py-16 text-center">
+              <div className="rounded-xl border border-gray-200 bg-white p-8 shadow-xs">
+                <Lock className="mx-auto h-10 w-10 text-blue-900" strokeWidth={1.8} />
+                <h2 className="mt-4 text-xl font-bold text-slate-900">
+                  กรุณาเข้าสู่ระบบสำหรับช่างและทีมช่าง
+                </h2>
+                <p className="mt-2 text-sm text-gray-600">
+                  โปรไฟล์ช่างจะผูกกับบัญชีของคุณโดยตรง เพื่อให้คุณสามารถสร้างและแก้ไขข้อมูลได้เฉพาะโปรไฟล์ของตนเอง
+                </p>
+                <button
+                  type="button"
+                  onClick={() =>
+                    openAuthPrompt(
+                      'เข้าสู่ระบบเพื่อจัดการโปรไฟล์ช่างและสมัครรับงาน',
+                      'technicianProfile'
+                    )
+                  }
+                  className="mt-6 rounded-lg bg-blue-900 px-6 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-blue-800"
+                >
+                  เข้าสู่ระบบ / สมัครสมาชิก
+                </button>
+              </div>
+            </div>
+          ))}
+
+        {activeRole === 'admin' && isAdmin && (
+          <AdminView
+            technicians={technicians}
+            jobs={jobs}
+            applications={applications}
+            onUpdateTechStatus={handleUpdateTechStatus}
+            onToggleFeatured={handleToggleFeatured}
+            onToggleJobStatus={handleToggleJobStatus}
+            onDeleteJob={handleDeleteJob}
+          />
+        )}
+      </main>
+
+      <Footer
+        isAdmin={isAdmin}
+        onSelectCategory={(cat) => setSelectedCategory(cat)}
+        onChangeRole={handleChangeRole}
+      />
+
+      <PostJobModal
+        isOpen={isPostJobOpen}
+        onClose={() => setIsPostJobOpen(false)}
+        onSubmitJob={handleSubmitJob}
+      />
+
+      <TechnicianDetailModal technician={viewingTech} onClose={() => setViewingTech(null)} />
+
+      <AuthModal
+        isOpen={isAuthOpen}
+        reasonMessage={authReason}
+        onClose={() => {
+          setIsAuthOpen(false);
+          setAuthReason(null);
+          setPendingAction(null);
+        }}
+        onSuccess={handleAuthSuccess}
+      />
+
+      {/* Toast Notification */}
+      {toast && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="fixed bottom-5 right-5 z-50 flex max-w-sm items-center gap-3 rounded-xl border border-gray-200 bg-white px-4 py-3 text-sm font-medium text-slate-900 shadow-lg"
+        >
+          {toast.tone === 'success' ? (
+            <CheckCircle2 className="h-5 w-5 shrink-0 text-emerald-600" />
+          ) : (
+            <Info className="h-5 w-5 shrink-0 text-sky-600" />
+          )}
+          <span className="leading-snug">{toast.text}</span>
+          <button
+            type="button"
+            onClick={() => setToast(null)}
+            aria-label="ปิดการแจ้งเตือน"
+            className="ml-1 rounded p-1 text-gray-400 hover:bg-gray-100 hover:text-gray-700"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}

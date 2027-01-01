@@ -1,0 +1,202 @@
+import { useState } from 'react';
+import { Briefcase, Check, Copy, MapPin, Phone, Star, User, Users, X } from 'lucide-react';
+import { CATEGORY_MAP } from '../data/seed';
+import { TechnicianProfile } from '../types';
+import { formatThaiDate } from '../utils/storage';
+import { SmartImage } from './SmartImage';
+
+interface TechnicianDetailModalProps {
+  technician: TechnicianProfile | null;
+  onClose: () => void;
+}
+
+export function TechnicianDetailModal({ technician, onClose }: TechnicianDetailModalProps) {
+  const [copied, setCopied] = useState(false);
+
+  if (!technician) return null;
+
+  const isTeam = technician.type === 'team';
+
+  const handleCopyPhone = async () => {
+    try {
+      await navigator.clipboard.writeText(technician.phone);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch {
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    }
+  };
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-xs"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="tech-detail-title"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
+      <div className="max-h-[90vh] w-full max-w-3xl overflow-y-auto rounded-xl bg-white shadow-xl">
+        {/* Top bar */}
+        <div className="flex items-start justify-between border-b border-gray-200 px-6 py-5">
+          <div className="min-w-0 pr-4">
+            <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs font-semibold">
+              <span
+                className={`inline-flex items-center gap-1 ${
+                  isTeam ? 'text-blue-900' : 'text-sky-700'
+                }`}
+              >
+                {isTeam ? <Users className="h-3.5 w-3.5" /> : <User className="h-3.5 w-3.5" />}
+                {isTeam ? `ทีมช่าง ${technician.teamSize} คน` : 'ช่างคนเดียว'}
+              </span>
+              {technician.featured && (
+                <>
+                  <span aria-hidden="true" className="text-gray-300">
+                    ·
+                  </span>
+                  <span className="inline-flex items-center gap-1 text-amber-700">
+                    <Star className="h-3.5 w-3.5 fill-amber-500 text-amber-500" />
+                    โปรไฟล์แนะนำ
+                  </span>
+                </>
+              )}
+              <span aria-hidden="true" className="text-gray-300">
+                ·
+              </span>
+              <span className="text-gray-500 font-normal">
+                อัปเดต {formatThaiDate(technician.updatedAt)}
+              </span>
+            </div>
+
+            <h2 id="tech-detail-title" className="mt-1.5 text-xl font-bold text-slate-900 sm:text-2xl">
+              {technician.name}
+            </h2>
+            <p className="mt-1 text-sm text-gray-600">
+              {technician.categories.map((cat) => CATEGORY_MAP[cat].label).join(' · ')}
+            </p>
+          </div>
+
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="ปิดหน้าต่าง"
+            className="rounded-lg p-2 text-gray-500 transition-colors hover:bg-gray-100 hover:text-gray-800 shrink-0"
+          >
+            <X className="h-5 w-5" />
+          </button>
+        </div>
+
+        <div className="space-y-6 p-6">
+          {/* Contact & Key Info */}
+          <div className="grid grid-cols-1 gap-4 rounded-xl bg-gray-50 p-4 sm:grid-cols-3">
+            <div className="flex items-start gap-2.5">
+              <MapPin className="mt-0.5 h-4 w-4 text-sky-600 shrink-0" />
+              <div>
+                <p className="text-xs font-medium text-gray-500">พื้นที่ให้บริการ</p>
+                <p className="mt-0.5 text-sm font-medium text-gray-900">{technician.serviceArea}</p>
+              </div>
+            </div>
+            <div className="flex items-start gap-2.5">
+              <Briefcase className="mt-0.5 h-4 w-4 text-sky-600 shrink-0" />
+              <div>
+                <p className="text-xs font-medium text-gray-500">ประสบการณ์ทำงาน</p>
+                <p className="mt-0.5 text-sm font-medium text-gray-900 tabular-nums">
+                  {technician.experienceYears} ปี
+                </p>
+              </div>
+            </div>
+            <div className="flex items-start gap-2.5">
+              <Phone className="mt-0.5 h-4 w-4 text-sky-600 shrink-0" />
+              <div>
+                <p className="text-xs font-medium text-gray-500">เบอร์โทรติดต่อ</p>
+                <p className="mt-0.5 text-sm font-semibold text-blue-900 tabular-nums">
+                  {technician.phone}
+                </p>
+                {technician.lineId && (
+                  <p className="text-xs text-gray-600">LINE: {technician.lineId}</p>
+                )}
+              </div>
+            </div>
+          </div>
+
+          {/* Bio */}
+          <div>
+            <h3 className="text-sm font-bold text-gray-900">แนะนำตัวและรายละเอียดบริการ</h3>
+            <p className="mt-2 text-sm leading-relaxed text-gray-700">{technician.bio}</p>
+          </div>
+
+          {/* Portfolio */}
+          <div>
+            <div className="flex items-baseline justify-between">
+              <h3 className="text-sm font-bold text-gray-900">ตัวอย่างผลงานที่ผ่านมา</h3>
+              <span className="text-xs text-gray-500 tabular-nums">
+                {technician.portfolio.length} รายการ
+              </span>
+            </div>
+
+            {technician.portfolio.length === 0 ? (
+              <p className="mt-3 rounded-lg bg-gray-50 px-4 py-6 text-center text-sm text-gray-500">
+                ยังไม่มีรูปภาพผลงานที่เพิ่มไว้
+              </p>
+            ) : (
+              <div className="mt-3 grid grid-cols-1 gap-4 sm:grid-cols-2">
+                {technician.portfolio.map((item) => (
+                  <div
+                    key={item.id}
+                    className="overflow-hidden rounded-lg border border-gray-200 bg-white"
+                  >
+                    <SmartImage
+                      src={item.imageUrl}
+                      alt={item.title}
+                      fallbackLabel={item.title}
+                      className="aspect-[4/3] w-full object-cover"
+                    />
+                    <div className="p-3.5">
+                      <p className="text-sm font-semibold text-gray-900">{item.title}</p>
+                      <p className="mt-1 text-xs leading-relaxed text-gray-600">
+                        {item.description}
+                      </p>
+                      <p className="mt-2 text-[11px] text-gray-400 tabular-nums">
+                        ปีที่ดำเนินการ {item.completedYear}
+                      </p>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          {/* Actions */}
+          <div className="flex flex-col-reverse gap-3 border-t border-gray-200 pt-4 sm:flex-row sm:items-center sm:justify-between">
+            <button
+              type="button"
+              onClick={onClose}
+              className="rounded-lg border border-gray-300 px-5 py-2.5 text-sm font-medium text-gray-700 transition-colors hover:bg-gray-50"
+            >
+              ปิดหน้าต่าง
+            </button>
+            <div className="flex flex-wrap items-center gap-3">
+              <button
+                type="button"
+                onClick={handleCopyPhone}
+                className="inline-flex flex-1 items-center justify-center gap-2 rounded-lg border border-blue-900 px-4 py-2.5 text-sm font-semibold text-blue-900 transition-colors hover:bg-blue-50 sm:flex-none"
+              >
+                {copied ? <Check className="h-4 w-4 text-emerald-600" /> : <Copy className="h-4 w-4" />}
+                {copied ? 'คัดลอกเบอร์แล้ว' : 'คัดลอกเบอร์โทร'}
+              </button>
+              <a
+                href={`tel:${technician.phone.replace(/-/g, '')}`}
+                className="inline-flex flex-1 items-center justify-center gap-2 rounded-lg bg-blue-900 px-5 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-blue-800 sm:flex-none"
+              >
+                <Phone className="h-4 w-4" />
+                โทรติดต่อช่าง
+              </a>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}

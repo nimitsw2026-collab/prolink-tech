@@ -1,0 +1,6 @@
+{
+  "name": "PROLINK-TECH",
+  "description": "แพลตฟอร์มรวมช่างมืออาชีพและทีมช่าง 5 สายงานหลัก ครบจบในที่เดียว สำหรับลูกค้า ช่าง และผู้ดูแลระบบ",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

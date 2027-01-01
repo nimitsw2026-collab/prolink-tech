@@ -1,0 +1,241 @@
+import { FormEvent, useState } from 'react';
+import { X } from 'lucide-react';
+import { CATEGORIES, THAI_PROVINCES } from '../data/seed';
+import { JobPost, TechnicianType, TradeCategory } from '../types';
+
+interface PostJobModalProps {
+  isOpen: boolean;
+  onClose: () => void;
+  onSubmitJob: (job: Omit<JobPost, 'id' | 'status' | 'createdAt'>) => void;
+}
+
+export function PostJobModal({ isOpen, onClose, onSubmitJob }: PostJobModalProps) {
+  const [title, setTitle] = useState('');
+  const [category, setCategory] = useState<TradeCategory>('network');
+  const [preferredType, setPreferredType] = useState<'any' | TechnicianType>('any');
+  const [budget, setBudget] = useState('');
+  const [province, setProvince] = useState('กรุงเทพมหานคร');
+  const [description, setDescription] = useState('');
+  const [customerName, setCustomerName] = useState('');
+  const [customerPhone, setCustomerPhone] = useState('');
+  const [error, setError] = useState('');
+
+  if (!isOpen) return null;
+
+  const handleSubmit = (e: FormEvent) => {
+    e.preventDefault();
+    const numericBudget = Number(budget.replace(/,/g, ''));
+    if (!title.trim() || !description.trim() || !customerName.trim() || !customerPhone.trim()) {
+      setError('กรุณากรอกข้อมูลสำคัญให้ครบถ้วน');
+      return;
+    }
+    if (Number.isNaN(numericBudget) || numericBudget <= 0) {
+      setError('กรุณาระบุงบประมาณโดยประมาณเป็นตัวเลขที่มากกว่า 0');
+      return;
+    }
+    setError('');
+    onSubmitJob({
+      title: title.trim(),
+      category,
+      preferredType,
+      budget: numericBudget,
+      province,
+      description: description.trim(),
+      customerName: customerName.trim(),
+      customerPhone: customerPhone.trim(),
+    });
+    setTitle('');
+    setBudget('');
+    setDescription('');
+    setCustomerName('');
+    setCustomerPhone('');
+    onClose();
+  };
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-xs"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="post-job-modal-title"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
+      <div className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-xl bg-white shadow-xl">
+        <div className="flex items-center justify-between border-b border-gray-200 px-6 py-4">
+          <div>
+            <h2 id="post-job-modal-title" className="text-lg font-bold text-blue-900">
+              โพสต์ประกาศหาช่าง / ทีมช่าง
+            </h2>
+            <p className="mt-0.5 text-sm text-gray-500">
+              ระบุรายละเอียดงานเพื่อให้ช่างที่มีความเชี่ยวชาญเข้ามาสมัครรับงาน
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="ปิดหน้าต่าง"
+            className="rounded-lg p-2 text-gray-500 transition-colors hover:bg-gray-100 hover:text-gray-800"
+          >
+            <X className="h-5 w-5" />
+          </button>
+        </div>
+
+        <form onSubmit={handleSubmit} className="space-y-5 p-6">
+          {error && (
+            <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+              {error}
+            </div>
+          )}
+
+          <div>
+            <label htmlFor="job-title" className="block text-sm font-semibold text-gray-800">
+              หัวข้องานที่ต้องการว่าจ้าง <span className="text-red-600">*</span>
+            </label>
+            <input
+              id="job-title"
+              type="text"
+              value={title}
+              onChange={(e) => setTitle(e.target.value)}
+              placeholder="เช่น เดินสาย LAN 20 จุด หรือติดตั้งกล้องวงจรปิด 8 ตัว"
+              className="mt-1.5 w-full rounded-lg border border-gray-300 px-3.5 py-2.5 text-sm text-gray-900 transition-colors focus:border-sky-600 focus:outline-none"
+            />
+          </div>
+
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <div>
+              <label htmlFor="job-category" className="block text-sm font-semibold text-gray-800">
+                ประเภทงาน
+              </label>
+              <select
+                id="job-category"
+                value={category}
+                onChange={(e) => setCategory(e.target.value as TradeCategory)}
+                className="mt-1.5 w-full rounded-lg border border-gray-300 bg-white px-3.5 py-2.5 text-sm text-gray-900 focus:border-sky-600 focus:outline-none"
+              >
+                {CATEGORIES.map((cat) => (
+                  <option key={cat.id} value={cat.id}>
+                    {cat.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label htmlFor="job-type" className="block text-sm font-semibold text-gray-800">
+                รูปแบบช่างที่ต้องการ
+              </label>
+              <select
+                id="job-type"
+                value={preferredType}
+                onChange={(e) => setPreferredType(e.target.value as 'any' | TechnicianType)}
+                className="mt-1.5 w-full rounded-lg border border-gray-300 bg-white px-3.5 py-2.5 text-sm text-gray-900 focus:border-sky-600 focus:outline-none"
+              >
+                <option value="any">ไม่จำกัด (ช่างคนเดียว หรือ ทีมช่าง)</option>
+                <option value="individual">ช่างคนเดียว</option>
+                <option value="team">ทีมช่าง 2-10 คน</option>
+              </select>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <div>
+              <label htmlFor="job-budget" className="block text-sm font-semibold text-gray-800">
+                งบประมาณโดยประมาณ (บาท) <span className="text-red-600">*</span>
+              </label>
+              <input
+                id="job-budget"
+                type="number"
+                min={500}
+                step={100}
+                value={budget}
+                onChange={(e) => setBudget(e.target.value)}
+                placeholder="เช่น 25000"
+                className="mt-1.5 w-full rounded-lg border border-gray-300 px-3.5 py-2.5 text-sm text-gray-900 tabular-nums focus:border-sky-600 focus:outline-none"
+              />
+            </div>
+
+            <div>
+              <label htmlFor="job-province" className="block text-sm font-semibold text-gray-800">
+                จังหวัด / พื้นที่หน้างาน
+              </label>
+              <select
+                id="job-province"
+                value={province}
+                onChange={(e) => setProvince(e.target.value)}
+                className="mt-1.5 w-full rounded-lg border border-gray-300 bg-white px-3.5 py-2.5 text-sm text-gray-900 focus:border-sky-600 focus:outline-none"
+              >
+                {THAI_PROVINCES.map((prov) => (
+                  <option key={prov} value={prov}>
+                    {prov}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          <div>
+            <label htmlFor="job-description" className="block text-sm font-semibold text-gray-800">
+              รายละเอียดงาน <span className="text-red-600">*</span>
+            </label>
+            <textarea
+              id="job-description"
+              rows={4}
+              value={description}
+              onChange={(e) => setDescription(e.target.value)}
+              placeholder="อธิบายขอบเขตงาน จำนวนจุดติดตั้ง สภาพหน้างาน และช่วงเวลาที่สะดวก..."
+              className="mt-1.5 w-full rounded-lg border border-gray-300 px-3.5 py-2.5 text-sm text-gray-900 focus:border-sky-600 focus:outline-none"
+            />
+          </div>
+
+          <div className="grid grid-cols-1 gap-4 border-t border-gray-100 pt-4 sm:grid-cols-2">
+            <div>
+              <label htmlFor="customer-name" className="block text-sm font-semibold text-gray-800">
+                ชื่อผู้ติดต่อ / บริษัท <span className="text-red-600">*</span>
+              </label>
+              <input
+                id="customer-name"
+                type="text"
+                value={customerName}
+                onChange={(e) => setCustomerName(e.target.value)}
+                placeholder="เช่น คุณสมชาย (บจก. เอบีซี)"
+                className="mt-1.5 w-full rounded-lg border border-gray-300 px-3.5 py-2.5 text-sm text-gray-900 focus:border-sky-600 focus:outline-none"
+              />
+            </div>
+
+            <div>
+              <label htmlFor="customer-phone" className="block text-sm font-semibold text-gray-800">
+                เบอร์โทรศัพท์ติดต่อ <span className="text-red-600">*</span>
+              </label>
+              <input
+                id="customer-phone"
+                type="tel"
+                value={customerPhone}
+                onChange={(e) => setCustomerPhone(e.target.value)}
+                placeholder="08X-XXX-XXXX"
+                className="mt-1.5 w-full rounded-lg border border-gray-300 px-3.5 py-2.5 text-sm text-gray-900 tabular-nums focus:border-sky-600 focus:outline-none"
+              />
+            </div>
+          </div>
+
+          <div className="flex items-center justify-end gap-3 pt-2">
+            <button
+              type="button"
+              onClick={onClose}
+              className="rounded-lg border border-gray-300 bg-white px-5 py-2.5 text-sm font-medium text-gray-700 transition-colors hover:bg-gray-50"
+            >
+              ยกเลิก
+            </button>
+            <button
+              type="submit"
+              className="rounded-lg bg-blue-900 px-6 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-blue-800"
+            >
+              ลงประกาศหาช่าง
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+}
