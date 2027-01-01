@@ -1,6 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
 import { CheckCircle2, Info, Lock, X } from 'lucide-react';
-import { User as FirebaseUser, onAuthStateChanged, signOut } from 'firebase/auth';
+import {
+  User as FirebaseUser,
+  getRedirectResult,
+  onAuthStateChanged,
+  signOut,
+} from 'firebase/auth';
 import {
   addDoc,
   collection,
@@ -17,6 +22,7 @@ import { CustomerView } from './components/CustomerView';
 import { Footer } from './components/Footer';
 import { Navbar } from './components/Navbar';
 import { PostJobModal } from './components/PostJobModal';
+import { PWAInstallBanner } from './components/PWAInstallBanner';
 import { TechnicianDetailModal } from './components/TechnicianDetailModal';
 import { TechnicianView } from './components/TechnicianView';
 import { auth, db } from './firebase';
@@ -94,8 +100,19 @@ export default function App() {
     setIsAuthOpen(true);
   };
 
-  // Track Firebase Authentication state persistently across refreshes
+  // Track Firebase Authentication state persistently across refreshes and handle redirect sign-in
   useEffect(() => {
+    getRedirectResult(auth)
+      .then((result) => {
+        if (result?.user) {
+          showToast('เข้าสู่ระบบด้วย Google เรียบร้อยแล้ว');
+        }
+      })
+      .catch((err) => {
+        console.error('Google redirect sign-in error:', err);
+        showToast('ไม่สามารถเข้าสู่ระบบด้วย Google ได้ กรุณาลองใหม่อีกครั้ง', 'warning');
+      });
+
     const unsubscribe = onAuthStateChanged(auth, (currentUser) => {
       setUser(currentUser);
       setAuthReady(true);
@@ -119,8 +136,10 @@ export default function App() {
           ? String((err as { code: unknown }).code)
           : '';
       const message = err instanceof Error ? err.message : 'ไม่สามารถเชื่อมต่อฐานข้อมูลได้';
-      // Do not show permission errors to unauthenticated visitors browsing the homepage
-      if (code !== 'permission-denied' || Boolean(auth.currentUser)) {
+      // Do not show permission errors to unauthenticated visitors or raw errors during transient offline retries
+      if (code === 'unavailable') {
+        setDbError('ไม่สามารถเชื่อมต่อฐานข้อมูลได้ชั่วคราว กำลังพยายามเชื่อมต่อใหม่อัตโนมัติ...');
+      } else if (code !== 'permission-denied' || Boolean(auth.currentUser)) {
         setDbError(`เกิดข้อผิดพลาดในการเชื่อมต่อ Firestore (${collectionName}): ${message}`);
       }
       setLoadingMap((prev) => ({ ...prev, [collectionName]: false }));
@@ -673,6 +692,8 @@ export default function App() {
         }}
         onSuccess={handleAuthSuccess}
       />
+
+      <PWAInstallBanner suppress={activeRole === 'technician' || Boolean(toast)} />
 
       {/* Toast Notification */}
       {toast && (

@@ -1,12 +1,21 @@
-import { FormEvent, useState } from 'react';
+import { FormEvent, useMemo, useState } from 'react';
 import {
   GoogleAuthProvider,
   createUserWithEmailAndPassword,
   signInWithEmailAndPassword,
   signInWithPopup,
+  signInWithRedirect,
 } from 'firebase/auth';
-import { Lock, Mail, X } from 'lucide-react';
+import { AlertCircle, Lock, Mail, X } from 'lucide-react';
 import { auth } from '../firebase';
+
+function isInAppBrowser(): boolean {
+  if (typeof navigator === 'undefined') return false;
+  const ua = navigator.userAgent || '';
+  return /Line\/|FBAN|FBAV|FB_IAB|Messenger|Instagram|MicroMessenger|Twitter|TikTok|BytedanceWebview|wv\)/i.test(
+    ua
+  );
+}
 
 interface AuthModalProps {
   isOpen: boolean;
@@ -38,7 +47,9 @@ function getThaiAuthError(error: unknown): string {
     case 'auth/popup-closed-by-user':
       return 'ยกเลิกการเข้าสู่ระบบด้วย Google';
     case 'auth/popup-blocked':
-      return 'เบราว์เซอร์บล็อกหน้าต่างป๊อปอัป กรุณาอนุญาตป๊อปอัปแล้วลองใหม่';
+      return 'เบราว์เซอร์บล็อกหน้าต่างป๊อปอัป กำลังเปลี่ยนไปใช้วิธีเปลี่ยนหน้าแทน';
+    case 'auth/operation-not-supported-in-this-environment':
+      return 'เบราว์เซอร์นี้ไม่รองรับหน้าต่างป๊อปอัป กรุณาเปิดใน Chrome หรือ Safari';
     case 'auth/network-request-failed':
       return 'ไม่สามารถเชื่อมต่อเครือข่ายได้ กรุณาตรวจสอบอินเทอร์เน็ต';
     case 'auth/operation-not-allowed':
@@ -55,6 +66,7 @@ export function AuthModal({ isOpen, reasonMessage, onClose, onSuccess }: AuthMod
   const [confirmPassword, setConfirmPassword] = useState('');
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const inAppBrowser = useMemo(() => isInAppBrowser(), []);
 
   if (!isOpen) return null;
 
@@ -110,14 +122,30 @@ export function AuthModal({ isOpen, reasonMessage, onClose, onSuccess }: AuthMod
   const handleGoogleSignIn = async () => {
     setError('');
     setSubmitting(true);
+    const provider = new GoogleAuthProvider();
     try {
-      const provider = new GoogleAuthProvider();
       await signInWithPopup(auth, provider);
       resetForm();
       setEmail('');
       onSuccess();
     } catch (err) {
-      setError(getThaiAuthError(err));
+      const code =
+        typeof err === 'object' && err !== null && 'code' in err
+          ? String((err as { code: unknown }).code)
+          : '';
+      if (
+        code === 'auth/popup-blocked' ||
+        code === 'auth/operation-not-supported-in-this-environment'
+      ) {
+        try {
+          await signInWithRedirect(auth, provider);
+          return;
+        } catch (redirectErr) {
+          setError(getThaiAuthError(redirectErr));
+        }
+      } else {
+        setError(getThaiAuthError(err));
+      }
     } finally {
       setSubmitting(false);
     }
@@ -196,6 +224,18 @@ export function AuthModal({ isOpen, reasonMessage, onClose, onSuccess }: AuthMod
               className="mt-4 rounded-lg border border-red-200 bg-red-50 px-3.5 py-2.5 text-sm text-red-700"
             >
               {error}
+            </div>
+          )}
+
+          {inAppBrowser && (
+            <div
+              role="note"
+              className="mt-4 flex items-start gap-2.5 rounded-lg border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs leading-relaxed text-amber-900"
+            >
+              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
+              <span>
+                หากกดเข้าสู่ระบบด้วย Google ไม่ได้ กรุณากดเมนู ⋮ แล้วเลือกเปิดในเบราว์เซอร์ (Chrome/Safari)
+              </span>
             </div>
           )}
 
