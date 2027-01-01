@@ -111,7 +111,21 @@ export default function App() {
       })
       .catch((err) => {
         console.error('Google redirect sign-in error:', err);
-        showToast('ไม่สามารถเข้าสู่ระบบด้วย Google ได้ กรุณาลองใหม่อีกครั้ง', 'warning');
+        const code =
+          typeof err === 'object' && err !== null && 'code' in err
+            ? String((err as { code: unknown }).code)
+            : '';
+        if (code === 'auth/unauthorized-domain') {
+          showToast(
+            `โดเมน ${window.location.hostname} ยังไม่ได้เพิ่มใน Authorized domains ของ Firebase Authentication`,
+            'warning'
+          );
+        } else {
+          showToast(
+            `ไม่สามารถเข้าสู่ระบบด้วย Google ได้${code ? ` (${code})` : ''} กรุณาลองใหม่อีกครั้ง`,
+            'warning'
+          );
+        }
       });
 
     const unsubscribe = onAuthStateChanged(auth, (currentUser) => {
