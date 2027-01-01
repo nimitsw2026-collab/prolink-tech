@@ -22,8 +22,10 @@ export function Footer({ isAdmin, onSelectCategory, onChangeRole }: FooterProps)
           </div>
 
           <div>
-            <h3 className="text-sm font-semibold text-white">หมวดหมู่ช่าง 5 สายงานหลัก</h3>
-            <ul className="mt-3 space-y-2 text-sm text-blue-200">
+            <h3 className="text-sm font-semibold text-white">
+              หมวดหมู่ช่าง {CATEGORIES.length} สายงานหลัก
+            </h3>
+            <ul className="mt-3 grid grid-cols-1 gap-x-4 gap-y-2 text-sm text-blue-200 sm:grid-cols-2">
               {CATEGORIES.map((cat) => (
                 <li key={cat.id}>
                   <button
@@ -33,9 +35,9 @@ export function Footer({ isAdmin, onSelectCategory, onChangeRole }: FooterProps)
                       onSelectCategory(cat.id);
                       window.scrollTo({ top: 420, behavior: 'smooth' });
                     }}
-                    className="transition-colors hover:text-sky-300"
+                    className="text-left transition-colors hover:text-sky-300"
                   >
-                    {cat.label}
+                    {cat.shortLabel}
                   </button>
                 </li>
               ))}

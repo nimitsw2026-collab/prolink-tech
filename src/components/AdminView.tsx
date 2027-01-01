@@ -4,6 +4,7 @@ import {
   CheckCircle2,
   Clock,
   Lock,
+  Plus,
   Star,
   Trash2,
   Unlock,
@@ -22,6 +23,8 @@ interface AdminViewProps {
   onToggleFeatured: (id: string) => void;
   onToggleJobStatus: (id: string) => void;
   onDeleteJob: (id: string) => void;
+  missingNewCategorySampleCount?: number;
+  onAddSampleNewCategoryTechs?: () => Promise<void>;
 }
 
 const TECH_STATUS_META: Record<
@@ -41,9 +44,12 @@ export function AdminView({
   onToggleFeatured,
   onToggleJobStatus,
   onDeleteJob,
+  missingNewCategorySampleCount = 0,
+  onAddSampleNewCategoryTechs,
 }: AdminViewProps) {
   const [statusFilter, setStatusFilter] = useState<'all' | ApprovalStatus>('all');
   const [confirmDeleteJob, setConfirmDeleteJob] = useState<JobPost | null>(null);
+  const [isAddingSamples, setIsAddingSamples] = useState(false);
 
   const stats = useMemo(() => {
     const totalTechs = technicians.length;
@@ -69,13 +75,35 @@ export function AdminView({
   return (
     <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8">
       {/* Header */}
-      <div className="border-b border-gray-200 pb-6">
-        <h1 className="text-2xl font-bold text-slate-900 sm:text-3xl">
-          แดชบอร์ดบริหารจัดการระบบ
-        </h1>
-        <p className="mt-1 text-sm text-gray-600">
-          ตรวจสอบอนุมัติโปรไฟล์ช่าง ดันโปรไฟล์แนะนำขึ้นหน้าแรก และดูแลรายการประกาศงานของลูกค้า
-        </p>
+      <div className="flex flex-col gap-4 border-b border-gray-200 pb-6 sm:flex-row sm:items-end sm:justify-between">
+        <div>
+          <h1 className="text-2xl font-bold text-slate-900 sm:text-3xl">
+            แดชบอร์ดบริหารจัดการระบบ
+          </h1>
+          <p className="mt-1 text-sm text-gray-600">
+            ตรวจสอบอนุมัติโปรไฟล์ช่าง ดันโปรไฟล์แนะนำขึ้นหน้าแรก และดูแลรายการประกาศงานของลูกค้า
+          </p>
+        </div>
+        {missingNewCategorySampleCount > 0 && onAddSampleNewCategoryTechs && (
+          <button
+            type="button"
+            disabled={isAddingSamples}
+            onClick={async () => {
+              setIsAddingSamples(true);
+              try {
+                await onAddSampleNewCategoryTechs();
+              } finally {
+                setIsAddingSamples(false);
+              }
+            }}
+            className="inline-flex shrink-0 items-center gap-2 self-start whitespace-nowrap rounded-xl bg-blue-900 px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-blue-800 disabled:cursor-not-allowed disabled:opacity-60 sm:self-auto"
+          >
+            <Plus className="h-4 w-4 shrink-0" />
+            {isAddingSamples
+              ? 'กำลังเพิ่มทีมช่างตัวอย่าง...'
+              : `เพิ่มทีมช่างตัวอย่าง 4 สายงานใหม่ (${missingNewCategorySampleCount})`}
+          </button>
+        )}
       </div>
 
       {/* KPI Overview Strip */}

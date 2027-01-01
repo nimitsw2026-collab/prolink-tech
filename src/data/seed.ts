@@ -1,4 +1,10 @@
-import { CategoryMeta, JobApplication, JobPost, TechnicianProfile } from '../types';
+import {
+  CategoryMeta,
+  JobApplication,
+  JobPost,
+  TechnicianProfile,
+  UpcomingCategoryMeta,
+} from '../types';
 
 export const IMAGE_ASSETS = {
   heroTeam: '/src/assets/images/hero_tech_team_1798765285762.jpg',
@@ -7,6 +13,10 @@ export const IMAGE_ASSETS = {
   computerLab: '/src/assets/images/work_computer_lab_1798765287480.jpg',
   accessControl: '/src/assets/images/work_access_control_1798765285990.jpg',
   electricalPanel: '/src/assets/images/work_electrical_panel_1798765287192.jpg',
+  telephonePbx: '/src/assets/images/work_telephone_pbx_1798788246558.jpg',
+  fireAlarm: '/src/assets/images/work_fire_alarm_1798788245942.jpg',
+  solarCell: '/src/assets/images/work_solar_cell_1798788245830.jpg',
+  ledTv: '/src/assets/images/work_led_tv_1798788246049.jpg',
 };
 
 export const CATEGORIES: CategoryMeta[] = [
@@ -44,6 +54,79 @@ export const CATEGORIES: CategoryMeta[] = [
     shortLabel: 'ไฟฟ้า',
     englishName: 'Electrical',
     sampleImage: IMAGE_ASSETS.electricalPanel,
+  },
+  {
+    id: 'telephone',
+    label: 'ช่างระบบโทรศัพท์ (Telephone)',
+    shortLabel: 'Telephone',
+    englishName: 'Telephone',
+    sampleImage: IMAGE_ASSETS.telephonePbx,
+  },
+  {
+    id: 'fire_alarm',
+    label: 'ช่างแจ้งเหตุเพลิงไหม้ (Fire Alarm)',
+    shortLabel: 'Fire Alarm',
+    englishName: 'Fire Alarm',
+    sampleImage: IMAGE_ASSETS.fireAlarm,
+  },
+  {
+    id: 'solar_cell',
+    label: 'ช่างโซลาร์เซลล์ (Solar Cell)',
+    shortLabel: 'Solar Cell',
+    englishName: 'Solar Cell',
+    sampleImage: IMAGE_ASSETS.solarCell,
+  },
+  {
+    id: 'led_tv',
+    label: 'ช่างจอ LED & TV',
+    shortLabel: 'LED & TV',
+    englishName: 'LED & TV',
+    sampleImage: IMAGE_ASSETS.ledTv,
+  },
+];
+
+export const UPCOMING_CATEGORIES: UpcomingCategoryMeta[] = [
+  {
+    id: 'plumbing',
+    label: 'ประปา',
+    englishName: 'Plumbing',
+    subtitle: 'เดินท่อ ซ่อมรั่ว ปั๊มน้ำ สุขภัณฑ์',
+  },
+  {
+    id: 'painting',
+    label: 'ทาสี',
+    englishName: 'Painting',
+    subtitle: 'ทาสีบ้าน อาคาร ภายในและภายนอก',
+  },
+  {
+    id: 'glass',
+    label: 'กระจก',
+    englishName: 'Glass & Aluminum',
+    subtitle: 'กระจกอลูมิเนียม บานเลื่อน กั้นห้อง',
+  },
+  {
+    id: 'welding',
+    label: 'ช่างเชื่อม',
+    englishName: 'Welding',
+    subtitle: 'งานเหล็ก โครงหลังคา ประตู รั้ว',
+  },
+  {
+    id: 'structure',
+    label: 'โครงสร้าง',
+    englishName: 'Structure',
+    subtitle: 'งานฐานราก คาน เสา ต่อเติมอาคาร',
+  },
+  {
+    id: 'masonry',
+    label: 'ก่อ ฉาบ',
+    englishName: 'Masonry',
+    subtitle: 'ก่ออิฐ ฉาบปูน เทพื้น ปรับพื้นที่',
+  },
+  {
+    id: 'furniture',
+    label: 'เฟอร์นิเจอร์',
+    englishName: 'Furniture',
+    subtitle: 'บิ้วอิน ประกอบ ซ่อมเฟอร์นิเจอร์',
   },
 ];
 
@@ -83,7 +166,110 @@ export const PORTFOLIO_PRESETS = [
   { label: 'ซ่อมและติดตั้งระบบคอมพิวเตอร์', url: IMAGE_ASSETS.computerLab },
   { label: 'ระบบสแกนหน้า Access Control', url: IMAGE_ASSETS.accessControl },
   { label: 'ตู้เมนไฟฟ้าและระบบจ่ายไฟ', url: IMAGE_ASSETS.electricalPanel },
+  { label: 'ระบบโทรศัพท์และตู้สาขา PBX', url: IMAGE_ASSETS.telephonePbx },
+  { label: 'ระบบแจ้งเหตุเพลิงไหม้ Fire Alarm', url: IMAGE_ASSETS.fireAlarm },
+  { label: 'ติดตั้งแผงโซลาร์เซลล์ Solar Cell', url: IMAGE_ASSETS.solarCell },
+  { label: 'ติดตั้งจอ LED & TV ห้องประชุม', url: IMAGE_ASSETS.ledTv },
   { label: 'ทีมช่างหน้างานสำนักงาน', url: IMAGE_ASSETS.heroTeam },
+];
+
+export const NEW_CATEGORY_SAMPLE_TECHNICIANS: TechnicianProfile[] = [
+  {
+    id: 'tech-07',
+    name: 'ทีมสยามเทเลคอม PBX โปร',
+    type: 'team',
+    teamSize: 4,
+    categories: ['telephone', 'network'],
+    phone: '081-745-3920',
+    lineId: '@siamtelecom_pbx',
+    serviceArea: 'กรุงเทพมหานคร, นนทบุรี, สมุทรปราการ, ปทุมธานี',
+    experienceYears: 10,
+    bio: 'เชี่ยวชาญการติดตั้งและซ่อมบำรุงระบบโทรศัพท์สำนักงาน ตู้สาขา IP-PBX, VoIP, เดินสายโทรศัพท์ภายในอาคารและโรงแรม พร้อมตั้งค่าระบบตอบรับอัตโนมัติ IVR และเชื่อมโยงสาขาผ่านอินเทอร์เน็ต',
+    portfolio: [
+      {
+        id: 'pf-07-1',
+        title: 'ติดตั้งระบบ IP-PBX และสายโทรศัพท์ภายใน 64 เลขหมาย',
+        description: 'อาคารสำนักงานย่านอโศก จัดเรียงแผง Patch Panel แยกโซนเสียงชัดเจน พร้อมคู่มือการใช้งาน',
+        imageUrl: IMAGE_ASSETS.telephonePbx,
+        completedYear: '2026',
+      },
+    ],
+    status: 'approved',
+    featured: true,
+    updatedAt: '2026-12-30',
+  },
+  {
+    id: 'tech-08',
+    name: 'ทีมเซฟการ์ด ไฟร์อลาร์ม ซิสเต็ม',
+    type: 'team',
+    teamSize: 5,
+    categories: ['fire_alarm', 'electrical'],
+    phone: '089-612-8840',
+    lineId: '@safeguard_fa',
+    serviceArea: 'กรุงเทพมหานคร, ชลบุรี, ระยอง, พระนครศรีอยุธยา',
+    experienceYears: 11,
+    bio: 'รับออกแบบ ติดตั้ง ทดสอบ และซ่อมบำรุงระบบแจ้งเหตุเพลิงไหม้ (Fire Alarm System) ทั้งแบบ Conventional และ Addressable ตู้ควบคุม FCP อุปกรณ์ตรวจจับควันและความร้อน เดินท่อ EMT ตามมาตรฐาน วสท. พร้อมออกรายงานตรวจสอบประจำปี',
+    portfolio: [
+      {
+        id: 'pf-08-1',
+        title: 'ติดตั้งตู้ควบคุม Fire Alarm และ Smoke Detector 48 จุด',
+        description: 'โรงงานและอาคารสำนักงานนิคมอมตะ เดินท่อ EMT เรียบร้อย ทดสอบเสียงกระดิ่งและไซเรนครบทุกชั้น',
+        imageUrl: IMAGE_ASSETS.fireAlarm,
+        completedYear: '2026',
+      },
+    ],
+    status: 'approved',
+    featured: true,
+    updatedAt: '2026-12-30',
+  },
+  {
+    id: 'tech-09',
+    name: 'ทีมซันพาวเวอร์ โซลาร์รูฟ',
+    type: 'team',
+    teamSize: 6,
+    categories: ['solar_cell', 'electrical'],
+    phone: '086-904-5512',
+    lineId: '@sunpower_solar',
+    serviceArea: 'กรุงเทพมหานคร, นครปฐม, ชลบุรี, นครราชสีมา',
+    experienceYears: 8,
+    bio: 'ให้บริการติดตั้งระบบโซลาร์เซลล์ (Solar Rooftop) สำหรับบ้านพักอาศัย คาเฟ่ โกดัง และโรงงาน ทั้งระบบ On-Grid และ Hybrid พร้อมสำรวจหน้างาน คำนวณจุดคุ้มทุน ดำเนินการขออนุญาตขนานไฟ และบริการล้างบำรุงแผงโซลาร์ครบวงจร',
+    portfolio: [
+      {
+        id: 'pf-09-1',
+        title: 'ติดตั้งโซลาร์เซลล์ On-Grid ขนาด 20 kW อาคารพาณิชย์',
+        description: 'อาคารสำนักงานและโกดังสินค้า ยึดโครงสร้างอลูมิเนียมกันสนิม พร้อมระบบมอนิเตอร์ผ่านมือถือ',
+        imageUrl: IMAGE_ASSETS.solarCell,
+        completedYear: '2026',
+      },
+    ],
+    status: 'approved',
+    featured: true,
+    updatedAt: '2026-12-30',
+  },
+  {
+    id: 'tech-10',
+    name: 'ทีมโปรวิชั่น LED & Display',
+    type: 'team',
+    teamSize: 4,
+    categories: ['led_tv', 'electrical'],
+    phone: '092-580-7419',
+    lineId: '@provision_led',
+    serviceArea: 'กรุงเทพมหานคร, นนทบุรี, ภูเก็ต, เชียงใหม่',
+    experienceYears: 7,
+    bio: 'รับติดตั้งและปรับจูนสีจอ LED Wall ทั้งภายในและภายนอกอาคาร จอประชาสัมพันธ์ Digital Signage รวมถึงติดตั้งทีวีขนาดใหญ่ 65-100 นิ้วในห้องประชุมและโชว์รูม งานโครงเหล็กแข็งแรง เก็บสายซ่อนเรียบร้อยพร้อมตั้งค่าระบบภาพ',
+    portfolio: [
+      {
+        id: 'pf-10-1',
+        title: 'ติดตั้งและ Calibrate จอ LED Video Wall ห้องประชุมผู้บริหาร',
+        description: 'สำนักงานใหญ่ย่านพระราม 9 พร้อมติดตั้งทีวีเสริมข้างห้องและเชื่อมต่อระบบประชุมออนไลน์',
+        imageUrl: IMAGE_ASSETS.ledTv,
+        completedYear: '2026',
+      },
+    ],
+    status: 'approved',
+    featured: true,
+    updatedAt: '2026-12-30',
+  },
 ];
 
 export const SEED_TECHNICIANS: TechnicianProfile[] = [
@@ -238,6 +424,7 @@ export const SEED_TECHNICIANS: TechnicianProfile[] = [
     featured: false,
     updatedAt: '2026-12-28',
   },
+  ...NEW_CATEGORY_SAMPLE_TECHNICIANS,
 ];
 
 export const SEED_JOBS: JobPost[] = [

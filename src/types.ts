@@ -5,7 +5,18 @@ export type TradeCategory =
   | 'cctv'
   | 'computer'
   | 'access_control'
-  | 'electrical';
+  | 'electrical'
+  | 'telephone'
+  | 'fire_alarm'
+  | 'solar_cell'
+  | 'led_tv';
+
+export interface UpcomingCategoryMeta {
+  id: string;
+  label: string;
+  englishName: string;
+  subtitle: string;
+}
 
 export type TechnicianType = 'individual' | 'team';
 

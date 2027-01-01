@@ -25,6 +25,7 @@ import { PostJobModal } from './components/PostJobModal';
 import { PWAInstallBanner } from './components/PWAInstallBanner';
 import { TechnicianDetailModal } from './components/TechnicianDetailModal';
 import { TechnicianView } from './components/TechnicianView';
+import { NEW_CATEGORY_SAMPLE_TECHNICIANS } from './data/seed';
 import { auth, db } from './firebase';
 import {
   ApprovalStatus,
@@ -555,6 +556,35 @@ export default function App() {
     }
   };
 
+  const missingNewCategorySamples = NEW_CATEGORY_SAMPLE_TECHNICIANS.filter(
+    (sample) => !technicians.some((existing) => existing.id === sample.id)
+  );
+
+  const handleAddSampleNewCategoryTechs = async () => {
+    if (!isAdmin || !user) return;
+    if (missingNewCategorySamples.length === 0) {
+      showToast('มีทีมช่างตัวอย่างทั้ง 4 สายงานใหม่อยู่ในระบบครบแล้ว', 'info');
+      return;
+    }
+    try {
+      const batch = writeBatch(db);
+      missingNewCategorySamples.forEach((sample) => {
+        const { id, ...data } = sample;
+        batch.set(doc(db, 'technicians', id), {
+          ...data,
+          ownerUid: user.uid,
+        });
+      });
+      await batch.commit();
+      showToast(
+        `เพิ่มทีมช่างตัวอย่าง ${missingNewCategorySamples.length} ทีม (Telephone, Fire Alarm, Solar Cell, LED & TV) เรียบร้อยแล้ว`
+      );
+    } catch (err) {
+      console.error('Error adding sample technicians:', err);
+      showToast(getThaiFirestoreError(err), 'warning');
+    }
+  };
+
   const pendingCount = isAdmin ? technicians.filter((t) => t.status === 'pending').length : 0;
   const ownProfileAvatar = user
     ? technicians.find((t) => t.ownerUid === user.uid && t.avatarUrl)?.avatarUrl || ''
@@ -664,6 +694,8 @@ export default function App() {
             onToggleFeatured={handleToggleFeatured}
             onToggleJobStatus={handleToggleJobStatus}
             onDeleteJob={handleDeleteJob}
+            missingNewCategorySampleCount={missingNewCategorySamples.length}
+            onAddSampleNewCategoryTechs={handleAddSampleNewCategoryTechs}
           />
         )}
       </main>

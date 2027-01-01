@@ -1,15 +1,23 @@
 import { useMemo, useState } from 'react';
 import {
   ArrowRight,
+  Building2,
+  Droplets,
+  Flame,
+  Hammer,
+  Layers,
   MapPin,
+  Paintbrush,
   Plus,
   RotateCcw,
   Search,
+  Sofa,
+  Square,
   Star,
   User,
   Users,
 } from 'lucide-react';
-import { CATEGORIES, CATEGORY_MAP, IMAGE_ASSETS } from '../data/seed';
+import { CATEGORIES, CATEGORY_MAP, IMAGE_ASSETS, UPCOMING_CATEGORIES } from '../data/seed';
 import {
   JobApplication,
   JobPost,
@@ -103,10 +111,7 @@ export function CustomerView({
         <div className="mx-auto max-w-7xl px-4 pb-10 pt-7 sm:px-6 sm:pb-12 sm:pt-8 lg:px-8 lg:pb-12 lg:pt-9">
           <div className="grid grid-cols-1 items-center gap-7 lg:grid-cols-12 lg:gap-10">
             <div className="lg:col-span-7">
-              <p className="text-xs font-medium text-sky-300 sm:text-sm">
-                เน็ตเวิร์ค · กล้องวงจรปิด · คอมพิวเตอร์ · Access Control · ไฟฟ้า
-              </p>
-              <h1 className="mt-2.5 text-balance text-2xl font-bold leading-tight tracking-tight text-white sm:text-3xl lg:text-[2.5rem]">
+              <h1 className="text-balance text-2xl font-bold leading-tight tracking-tight text-white sm:text-3xl lg:text-[2.5rem]">
                 รวมช่างมืออาชีพและทีมช่าง ครบจบในที่เดียว
               </h1>
               <p className="mt-3 max-w-xl text-sm leading-relaxed text-blue-100 sm:text-base">
@@ -162,7 +167,7 @@ export function CustomerView({
                 aria-label="เลือกหมวดหมู่ช่าง"
                 className="w-full rounded-xl border border-gray-200 bg-gray-50/70 px-3.5 py-2.5 text-sm text-gray-900 transition-colors focus:border-sky-600 focus:bg-white focus:outline-none"
               >
-                <option value="all">ทุกหมวดหมู่ (5 สายงาน)</option>
+                <option value="all">ทุกหมวดหมู่ ({CATEGORIES.length} สายงาน)</option>
                 {CATEGORIES.map((cat) => (
                   <option key={cat.id} value={cat.id}>
                     {cat.label}
@@ -471,6 +476,62 @@ export function CustomerView({
             })}
           </div>
         )}
+      </section>
+
+      {/* Upcoming Trade Categories (Coming Soon) */}
+      <section className="mx-auto max-w-7xl px-4 pt-14 sm:px-6 lg:px-8">
+        <div className="flex flex-col gap-1.5 border-b border-gray-200 pb-4 sm:flex-row sm:items-end sm:justify-between">
+          <div>
+            <h2 className="text-2xl font-bold text-slate-900">สายงานที่กำลังจะเปิดรับเร็วๆ นี้</h2>
+            <p className="mt-1 text-sm text-gray-600">
+              เตรียมขยายบริการให้ครอบคลุมงานอาคารและบ้านพักอาศัยครบวงจรในเร็วๆ นี้
+            </p>
+          </div>
+          <span className="text-xs font-semibold text-sky-700 tabular-nums">
+            เร็วๆ นี้ {UPCOMING_CATEGORIES.length} สายงาน
+          </span>
+        </div>
+
+        <div className="mt-6 grid grid-cols-2 gap-3.5 sm:grid-cols-3 lg:grid-cols-4">
+          {UPCOMING_CATEGORIES.map((item) => {
+            const Icon =
+              item.id === 'plumbing'
+                ? Droplets
+                : item.id === 'painting'
+                ? Paintbrush
+                : item.id === 'glass'
+                ? Square
+                : item.id === 'welding'
+                ? Flame
+                : item.id === 'structure'
+                ? Building2
+                : item.id === 'masonry'
+                ? Layers
+                : item.id === 'furniture'
+                ? Sofa
+                : Hammer;
+
+            return (
+              <div
+                key={item.id}
+                className="flex flex-col rounded-2xl border border-dashed border-gray-300 bg-white/80 p-4 transition-colors hover:border-sky-300 hover:bg-sky-50/30"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-slate-100 text-blue-900">
+                    <Icon className="h-4 w-4" strokeWidth={2} />
+                  </div>
+                  <span className="text-[11px] font-semibold text-amber-700 whitespace-nowrap">
+                    เร็วๆ นี้
+                  </span>
+                </div>
+                <h3 className="mt-3 text-sm font-bold text-slate-900">{item.label}</h3>
+                <p className="mt-0.5 line-clamp-2 text-xs leading-relaxed text-gray-500">
+                  {item.subtitle}
+                </p>
+              </div>
+            );
+          })}
+        </div>
       </section>
     </div>
   );
