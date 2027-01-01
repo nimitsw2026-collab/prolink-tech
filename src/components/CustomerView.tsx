@@ -330,9 +330,26 @@ export function CustomerView({
                       )}
                     </div>
 
-                    <h3 className="mt-2 text-lg font-bold leading-snug text-slate-900">
-                      {tech.name}
-                    </h3>
+                    <div className="mt-2 flex items-center gap-2.5">
+                      {tech.avatarUrl ? (
+                        <SmartImage
+                          src={tech.avatarUrl}
+                          alt={`รูปโปรไฟล์ ${tech.name}`}
+                          fallbackLabel={tech.name.charAt(0)}
+                          className="h-9 w-9 shrink-0 rounded-full border border-gray-200 object-cover"
+                        />
+                      ) : (
+                        <div
+                          className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-blue-900/10 text-sm font-bold text-blue-900"
+                          aria-hidden="true"
+                        >
+                          {tech.name.trim().charAt(0)}
+                        </div>
+                      )}
+                      <h3 className="text-lg font-bold leading-snug text-slate-900 line-clamp-1">
+                        {tech.name}
+                      </h3>
+                    </div>
 
                     <p className="mt-1.5 text-xs font-medium text-sky-800">
                       {tech.categories.map((cat) => CATEGORY_MAP[cat].shortLabel).join(' · ')}

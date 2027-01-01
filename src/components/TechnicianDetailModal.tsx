@@ -41,41 +41,61 @@ export function TechnicianDetailModal({ technician, onClose }: TechnicianDetailM
       <div className="max-h-[90vh] w-full max-w-3xl overflow-y-auto rounded-xl bg-white shadow-xl">
         {/* Top bar */}
         <div className="flex items-start justify-between border-b border-gray-200 px-6 py-5">
-          <div className="min-w-0 pr-4">
-            <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs font-semibold">
-              <span
-                className={`inline-flex items-center gap-1 ${
-                  isTeam ? 'text-blue-900' : 'text-sky-700'
-                }`}
+          <div className="flex min-w-0 items-start gap-4 pr-4">
+            {technician.avatarUrl ? (
+              <SmartImage
+                src={technician.avatarUrl}
+                alt={`รูปโปรไฟล์ ${technician.name}`}
+                fallbackLabel={technician.name.charAt(0)}
+                className="h-14 w-14 shrink-0 rounded-full border border-gray-200 object-cover sm:h-16 sm:w-16"
+              />
+            ) : (
+              <div
+                className="flex h-14 w-14 shrink-0 items-center justify-center rounded-full bg-blue-900 text-xl font-bold text-white sm:h-16 sm:w-16"
+                aria-hidden="true"
               >
-                {isTeam ? <Users className="h-3.5 w-3.5" /> : <User className="h-3.5 w-3.5" />}
-                {isTeam ? `ทีมช่าง ${technician.teamSize} คน` : 'ช่างคนเดียว'}
-              </span>
-              {technician.featured && (
-                <>
-                  <span aria-hidden="true" className="text-gray-300">
-                    ·
-                  </span>
-                  <span className="inline-flex items-center gap-1 text-amber-700">
-                    <Star className="h-3.5 w-3.5 fill-amber-500 text-amber-500" />
-                    โปรไฟล์แนะนำ
-                  </span>
-                </>
-              )}
-              <span aria-hidden="true" className="text-gray-300">
-                ·
-              </span>
-              <span className="text-gray-500 font-normal">
-                อัปเดต {formatThaiDate(technician.updatedAt)}
-              </span>
-            </div>
+                {technician.name.trim().charAt(0)}
+              </div>
+            )}
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs font-semibold">
+                <span
+                  className={`inline-flex items-center gap-1 ${
+                    isTeam ? 'text-blue-900' : 'text-sky-700'
+                  }`}
+                >
+                  {isTeam ? <Users className="h-3.5 w-3.5" /> : <User className="h-3.5 w-3.5" />}
+                  {isTeam ? `ทีมช่าง ${technician.teamSize} คน` : 'ช่างคนเดียว'}
+                </span>
+                {technician.featured && (
+                  <>
+                    <span aria-hidden="true" className="text-gray-300">
+                      ·
+                    </span>
+                    <span className="inline-flex items-center gap-1 text-amber-700">
+                      <Star className="h-3.5 w-3.5 fill-amber-500 text-amber-500" />
+                      โปรไฟล์แนะนำ
+                    </span>
+                  </>
+                )}
+                <span aria-hidden="true" className="text-gray-300">
+                  ·
+                </span>
+                <span className="font-normal text-gray-500">
+                  อัปเดต {formatThaiDate(technician.updatedAt)}
+                </span>
+              </div>
 
-            <h2 id="tech-detail-title" className="mt-1.5 text-xl font-bold text-slate-900 sm:text-2xl">
-              {technician.name}
-            </h2>
-            <p className="mt-1 text-sm text-gray-600">
-              {technician.categories.map((cat) => CATEGORY_MAP[cat].label).join(' · ')}
-            </p>
+              <h2
+                id="tech-detail-title"
+                className="mt-1.5 text-xl font-bold text-slate-900 sm:text-2xl"
+              >
+                {technician.name}
+              </h2>
+              <p className="mt-1 text-sm text-gray-600">
+                {technician.categories.map((cat) => CATEGORY_MAP[cat].label).join(' · ')}
+              </p>
+            </div>
           </div>
 
           <button

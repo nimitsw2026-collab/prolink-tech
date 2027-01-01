@@ -1,11 +1,15 @@
-import { FormEvent, useEffect, useMemo, useState } from 'react';
+import { ChangeEvent, FormEvent, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Camera,
+  Check,
   CheckCircle2,
   ClipboardList,
   ImagePlus,
+  Pencil,
   Plus,
   Save,
   Trash2,
+  Upload,
   User,
   Users,
   X,
@@ -19,8 +23,14 @@ import {
   TechnicianType,
   TradeCategory,
 } from '../types';
+import { compressImageFile } from '../utils/image';
 import { formatThaiCurrency, formatThaiDate } from '../utils/storage';
 import { SmartImage } from './SmartImage';
+
+interface SaveResult {
+  ok: boolean;
+  error?: string;
+}
 
 interface TechnicianViewProps {
   technicians: TechnicianProfile[];
@@ -28,7 +38,7 @@ interface TechnicianViewProps {
   isAdmin: boolean;
   activeTechId: string;
   onChangeActiveTechId: (id: string) => void;
-  onSaveProfile: (profile: TechnicianProfile, isNew: boolean) => void;
+  onSaveProfile: (profile: TechnicianProfile, isNew: boolean) => Promise<SaveResult>;
   jobs: JobPost[];
   applications: JobApplication[];
   onApplyJob: (jobId: string, technician: TechnicianProfile, message: string) => void;
@@ -69,8 +79,7 @@ export function TechnicianView({
   );
 
   const activeProfile = useMemo(
-    () =>
-      manageableTechnicians.find((t) => t.id === activeTechId) || manageableTechnicians[0],
+    () => manageableTechnicians.find((t) => t.id === activeTechId) || manageableTechnicians[0],
     [manageableTechnicians, activeTechId]
   );
 
@@ -84,14 +93,31 @@ export function TechnicianView({
   const [serviceArea, setServiceArea] = useState('');
   const [experienceYears, setExperienceYears] = useState(3);
   const [bio, setBio] = useState('');
+  const [avatarUrl, setAvatarUrl] = useState('');
+  const [avatarUrlInput, setAvatarUrlInput] = useState('');
   const [portfolio, setPortfolio] = useState<PortfolioItem[]>([]);
   const [formError, setFormError] = useState('');
+  const [isSaving, setIsSaving] = useState(false);
+  const [isUploadingAvatar, setIsUploadingAvatar] = useState(false);
+  const [isUploadingPf, setIsUploadingPf] = useState(false);
+
+  const avatarInputRef = useRef<HTMLInputElement | null>(null);
+  const pfFileInputRef = useRef<HTMLInputElement | null>(null);
+  const editPfFileInputRef = useRef<HTMLInputElement | null>(null);
 
   // Portfolio add fields
   const [pfTitle, setPfTitle] = useState('');
   const [pfDesc, setPfDesc] = useState('');
   const [pfImageUrl, setPfImageUrl] = useState(PORTFOLIO_PRESETS[0].url);
+  const [pfCustomUrl, setPfCustomUrl] = useState('');
   const [pfYear, setPfYear] = useState('2026');
+
+  // Inline portfolio edit state
+  const [editingPfId, setEditingPfId] = useState<string | null>(null);
+  const [editPfTitle, setEditPfTitle] = useState('');
+  const [editPfDesc, setEditPfDesc] = useState('');
+  const [editPfYear, setEditPfYear] = useState('2026');
+  const [editPfImageUrl, setEditPfImageUrl] = useState('');
 
   // Job board state
   const [jobCategoryFilter, setJobCategoryFilter] = useState<'all' | TradeCategory>('all');
@@ -110,7 +136,10 @@ export function TechnicianView({
       setServiceArea('');
       setExperienceYears(2);
       setBio('');
+      setAvatarUrl('');
+      setAvatarUrlInput('');
       setPortfolio([]);
+      setEditingPfId(null);
       setFormError('');
       return;
     }
@@ -123,7 +152,14 @@ export function TechnicianView({
     setServiceArea(activeProfile.serviceArea);
     setExperienceYears(activeProfile.experienceYears);
     setBio(activeProfile.bio);
-    setPortfolio(activeProfile.portfolio);
+    setAvatarUrl(activeProfile.avatarUrl || '');
+    setAvatarUrlInput(
+      activeProfile.avatarUrl && !activeProfile.avatarUrl.startsWith('data:')
+        ? activeProfile.avatarUrl
+        : ''
+    );
+    setPortfolio(Array.isArray(activeProfile.portfolio) ? activeProfile.portfolio : []);
+    setEditingPfId(null);
     setFormError('');
   }, [activeProfile, isCreatingNew]);
 
@@ -138,7 +174,10 @@ export function TechnicianView({
     setServiceArea('');
     setExperienceYears(2);
     setBio('');
+    setAvatarUrl('');
+    setAvatarUrlInput('');
     setPortfolio([]);
+    setEditingPfId(null);
     setFormError('');
   };
 
@@ -153,25 +192,124 @@ export function TechnicianView({
     );
   };
 
+  const handleAvatarFileChange = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setFormError('');
+    setIsUploadingAvatar(true);
+    try {
+      const compressed = await compressImageFile(file, {
+        maxWidth: 400,
+        maxHeight: 400,
+        quality: 0.78,
+        maxDataUrlBytes: 60 * 1024,
+      });
+      setAvatarUrl(compressed);
+      setAvatarUrlInput('');
+      onNotify?.('อัปโหลดรูปโปรไฟล์แล้ว กรุณากด "บันทึกโปรไฟล์" เพื่อบันทึกการเปลี่ยนแปลง', 'info');
+    } catch (err) {
+      setFormError(err instanceof Error ? err.message : 'ไม่สามารถประมวลผลรูปโปรไฟล์ได้');
+    } finally {
+      setIsUploadingAvatar(false);
+    }
+  };
+
+  const handleApplyAvatarUrl = () => {
+    const trimmed = avatarUrlInput.trim();
+    if (!trimmed) {
+      setAvatarUrl('');
+      return;
+    }
+    if (!/^https?:\/\//i.test(trimmed) && !trimmed.startsWith('/')) {
+      setFormError('กรุณากรอกลิงก์รูปภาพที่ขึ้นต้นด้วย http:// หรือ https://');
+      return;
+    }
+    setFormError('');
+    setAvatarUrl(trimmed);
+  };
+
+  const handlePortfolioFileChange = async (
+    e: ChangeEvent<HTMLInputElement>,
+    target: 'new' | 'edit'
+  ) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setFormError('');
+    setIsUploadingPf(true);
+    try {
+      const compressed = await compressImageFile(file, {
+        maxWidth: 960,
+        maxHeight: 720,
+        quality: 0.72,
+        maxDataUrlBytes: 120 * 1024,
+      });
+      if (target === 'new') {
+        setPfImageUrl(compressed);
+        setPfCustomUrl('');
+      } else {
+        setEditPfImageUrl(compressed);
+      }
+      onNotify?.('เลือกรูปภาพผลงานแล้ว อย่าลืมกด "บันทึกโปรไฟล์" หลังแก้ไขเสร็จ', 'info');
+    } catch (err) {
+      setFormError(err instanceof Error ? err.message : 'ไม่สามารถประมวลผลรูปผลงานได้');
+    } finally {
+      setIsUploadingPf(false);
+    }
+  };
+
   const handleAddPortfolio = () => {
     if (!pfTitle.trim()) return;
+    const chosenImage = pfCustomUrl.trim() || pfImageUrl || PORTFOLIO_PRESETS[0].url;
     const newItem: PortfolioItem = {
       id: `pf-${Date.now()}`,
       title: pfTitle.trim(),
       description: pfDesc.trim() || 'ผลงานติดตั้งและตรวจสอบมาตรฐานหน้างาน',
-      imageUrl: pfImageUrl.trim() || PORTFOLIO_PRESETS[0].url,
-      completedYear: pfYear || '2026',
+      imageUrl: chosenImage,
+      completedYear: pfYear.trim() || '2026',
     };
     setPortfolio((prev) => [newItem, ...prev]);
     setPfTitle('');
     setPfDesc('');
+    setPfCustomUrl('');
+    setPfImageUrl(PORTFOLIO_PRESETS[0].url);
+    onNotify?.('เพิ่มผลงานในรายการแล้ว กรุณากด "บันทึกโปรไฟล์" เพื่ออัปเดตลงฐานข้อมูล', 'info');
+  };
+
+  const handleStartEditPortfolio = (item: PortfolioItem) => {
+    setEditingPfId(item.id);
+    setEditPfTitle(item.title);
+    setEditPfDesc(item.description);
+    setEditPfYear(item.completedYear);
+    setEditPfImageUrl(item.imageUrl);
+  };
+
+  const handleSaveEditPortfolio = () => {
+    if (!editingPfId || !editPfTitle.trim()) return;
+    setPortfolio((prev) =>
+      prev.map((item) =>
+        item.id === editingPfId
+          ? {
+              ...item,
+              title: editPfTitle.trim(),
+              description: editPfDesc.trim() || item.description,
+              completedYear: editPfYear.trim() || item.completedYear,
+              imageUrl: editPfImageUrl || item.imageUrl,
+            }
+          : item
+      )
+    );
+    setEditingPfId(null);
+    onNotify?.('แก้ไขรายการผลงานแล้ว กรุณากด "บันทึกโปรไฟล์" เพื่อบันทึก', 'info');
   };
 
   const handleRemovePortfolio = (itemId: string) => {
     setPortfolio((prev) => prev.filter((item) => item.id !== itemId));
+    if (editingPfId === itemId) setEditingPfId(null);
   };
 
-  const handleSaveProfile = (e: FormEvent) => {
+  const handleSaveProfile = async (e: FormEvent) => {
     e.preventDefault();
     if (!name.trim() || !phone.trim() || !serviceArea.trim()) {
       setFormError('กรุณากรอกชื่อช่าง/ทีมช่าง เบอร์ติดต่อ และพื้นที่ให้บริการให้ครบถ้วน');
@@ -184,6 +322,7 @@ export function TechnicianView({
 
     const normalizedTeamSize = type === 'team' ? Math.min(10, Math.max(2, Number(teamSize) || 2)) : 1;
     setFormError('');
+    setIsSaving(true);
 
     const shouldCreateNew = isCreatingNew || !activeProfile;
     const payload: TechnicianProfile = shouldCreateNew
@@ -198,8 +337,9 @@ export function TechnicianView({
           serviceArea: serviceArea.trim(),
           experienceYears: Math.max(0, Number(experienceYears) || 0),
           bio: bio.trim() || 'พร้อมให้บริการและเข้าสำรวจหน้างานตามนัดหมาย',
+          avatarUrl: avatarUrl || '',
           portfolio,
-          status: 'approved', // Auto-visible immediately so customer view reflects save, Admin can suspend/toggle
+          status: 'approved',
           featured: false,
           ownerUid: currentUserUid,
           updatedAt: new Date().toISOString().slice(0, 10),
@@ -215,13 +355,23 @@ export function TechnicianView({
           serviceArea: serviceArea.trim(),
           experienceYears: Math.max(0, Number(experienceYears) || 0),
           bio: bio.trim(),
+          avatarUrl: avatarUrl || '',
           portfolio,
           ownerUid: activeProfile.ownerUid || currentUserUid,
           updatedAt: new Date().toISOString().slice(0, 10),
         };
 
-    onSaveProfile(payload, shouldCreateNew);
-    setIsCreatingNew(false);
+    try {
+      const result = await onSaveProfile(payload, shouldCreateNew);
+      if (result.ok) {
+        setIsCreatingNew(false);
+        setEditingPfId(null);
+      } else if (result.error) {
+        setFormError(result.error);
+      }
+    } finally {
+      setIsSaving(false);
+    }
   };
 
   const filteredJobs = useMemo(() => {
@@ -251,21 +401,28 @@ export function TechnicianView({
     setApplyingJob(null);
   };
 
+  const displayInitial = (name || activeProfile?.name || 'ช').trim().charAt(0).toUpperCase();
+
   return (
     <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8">
       {/* Header & Account Switcher */}
       <div className="flex flex-col gap-4 border-b border-gray-200 pb-6 lg:flex-row lg:items-end lg:justify-between">
         <div>
-          <h1 className="text-2xl font-bold text-slate-900 sm:text-3xl">พื้นที่สำหรับช่างและทีมช่าง</h1>
+          <h1 className="text-2xl font-bold text-slate-900 sm:text-3xl">
+            พื้นที่สำหรับช่างและทีมช่าง
+          </h1>
           <p className="mt-1 text-sm text-gray-600">
-            จัดการโปรไฟล์ เพิ่มรูปผลงาน และกดสมัครรับงานที่ลูกค้าประกาศหาช่างได้ทันที
+            จัดการโปรไฟล์ อัปโหลดรูปโปรไฟล์และผลงาน รวมถึงกดสมัครรับงานที่ลูกค้าประกาศหาช่างได้ทันที
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-3">
           {!isCreatingNew && manageableTechnicians.length > 0 && (
             <div className="flex items-center gap-2">
-              <label htmlFor="active-tech-select" className="text-xs font-medium text-gray-600 whitespace-nowrap">
+              <label
+                htmlFor="active-tech-select"
+                className="whitespace-nowrap text-xs font-medium text-gray-600"
+              >
                 โปรไฟล์ที่ใช้งาน:
               </label>
               <select
@@ -288,7 +445,7 @@ export function TechnicianView({
               <button
                 type="button"
                 onClick={cancelCreateNew}
-                className="rounded-lg border border-gray-300 bg-white px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 whitespace-nowrap"
+                className="whitespace-nowrap rounded-lg border border-gray-300 bg-white px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50"
               >
                 ยกเลิกการสร้างใหม่
               </button>
@@ -296,7 +453,7 @@ export function TechnicianView({
               <button
                 type="button"
                 onClick={startCreateNew}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-blue-900 bg-white px-4 py-2 text-sm font-semibold text-blue-900 transition-colors hover:bg-blue-50 whitespace-nowrap"
+                className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg border border-blue-900 bg-white px-4 py-2 text-sm font-semibold text-blue-900 transition-colors hover:bg-blue-50"
               >
                 <Plus className="h-4 w-4" />
                 สร้างโปรไฟล์ใหม่
@@ -310,7 +467,7 @@ export function TechnicianView({
         <button
           type="button"
           onClick={() => setActiveTab('profile')}
-          className={`flex items-center gap-2 border-b-2 px-4 py-3 text-sm font-semibold transition-colors whitespace-nowrap ${
+          className={`flex items-center gap-2 whitespace-nowrap border-b-2 px-4 py-3 text-sm font-semibold transition-colors ${
             activeTab === 'profile'
               ? 'border-blue-900 text-blue-900'
               : 'border-transparent text-gray-500 hover:text-gray-800'
@@ -322,7 +479,7 @@ export function TechnicianView({
         <button
           type="button"
           onClick={() => setActiveTab('jobs')}
-          className={`flex items-center gap-2 border-b-2 px-4 py-3 text-sm font-semibold transition-colors whitespace-nowrap ${
+          className={`flex items-center gap-2 whitespace-nowrap border-b-2 px-4 py-3 text-sm font-semibold transition-colors ${
             activeTab === 'jobs'
               ? 'border-blue-900 text-blue-900'
               : 'border-transparent text-gray-500 hover:text-gray-800'
@@ -343,28 +500,122 @@ export function TechnicianView({
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-gray-100 pb-4">
               <div>
                 <h2 className="text-lg font-bold text-slate-900">
-                  {isCreatingNew ? 'สร้างโปรไฟล์ช่าง / ทีมช่างใหม่' : 'แก้ไขข้อมูลโปรไฟล์ช่าง'}
+                  {isCreatingNew || !activeProfile
+                    ? 'สร้างโปรไฟล์ช่าง / ทีมช่างใหม่'
+                    : 'แก้ไขข้อมูลโปรไฟล์ช่าง'}
                 </h2>
                 {!isCreatingNew && activeProfile && (
-                  <p className={`mt-0.5 text-xs font-medium ${STATUS_LABEL[activeProfile.status].className}`}>
+                  <p
+                    className={`mt-0.5 text-xs font-medium ${STATUS_LABEL[activeProfile.status].className}`}
+                  >
                     สถานะ: {STATUS_LABEL[activeProfile.status].text}
                   </p>
                 )}
               </div>
               <button
                 type="submit"
-                className="inline-flex items-center gap-2 rounded-lg bg-blue-900 px-5 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-blue-800 whitespace-nowrap"
+                disabled={isSaving}
+                className="inline-flex items-center gap-2 whitespace-nowrap rounded-lg bg-blue-900 px-5 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-blue-800 disabled:cursor-not-allowed disabled:opacity-60"
               >
                 <Save className="h-4 w-4" />
-                บันทึกโปรไฟล์
+                {isSaving ? 'กำลังบันทึก...' : 'บันทึกโปรไฟล์'}
               </button>
             </div>
 
             {formError && (
-              <div className="mt-4 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+              <div
+                role="alert"
+                className="mt-4 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm leading-relaxed text-red-700"
+              >
                 {formError}
               </div>
             )}
+
+            {/* Profile Photo / Logo Section */}
+            <div className="mt-6 flex flex-col gap-5 rounded-xl bg-gray-50 p-5 sm:flex-row sm:items-center">
+              <div className="relative shrink-0 self-start sm:self-center">
+                {avatarUrl ? (
+                  <SmartImage
+                    src={avatarUrl}
+                    alt="รูปโปรไฟล์ช่าง"
+                    fallbackLabel={displayInitial}
+                    className="h-24 w-24 rounded-full border-2 border-white object-cover shadow-sm"
+                  />
+                ) : (
+                  <div className="flex h-24 w-24 items-center justify-center rounded-full border-2 border-white bg-blue-900 text-3xl font-bold text-white shadow-sm">
+                    {displayInitial}
+                  </div>
+                )}
+                <button
+                  type="button"
+                  onClick={() => avatarInputRef.current?.click()}
+                  disabled={isUploadingAvatar}
+                  aria-label="เปลี่ยนรูปโปรไฟล์"
+                  className="absolute bottom-0 right-0 flex h-8 w-8 items-center justify-center rounded-full border-2 border-white bg-sky-600 text-white shadow-sm transition-colors hover:bg-sky-700"
+                >
+                  <Camera className="h-4 w-4" />
+                </button>
+              </div>
+
+              <div className="min-w-0 flex-1 space-y-3">
+                <div>
+                  <p className="text-sm font-semibold text-gray-900">รูปโปรไฟล์ / โลโก้ทีมช่าง</p>
+                  <p className="mt-0.5 text-xs text-gray-600">
+                    อัปโหลดรูปจากเครื่องหรือมือถือได้ทันที (ระบบย่อขนาดให้อัตโนมัติ รองรับ JPG, PNG, WebP) หรือวางลิงก์รูปภาพ
+                  </p>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <input
+                    ref={avatarInputRef}
+                    type="file"
+                    accept="image/*"
+                    onChange={handleAvatarFileChange}
+                    className="hidden"
+                  />
+                  <button
+                    type="button"
+                    disabled={isUploadingAvatar}
+                    onClick={() => avatarInputRef.current?.click()}
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-sky-600 px-3.5 py-2 text-xs font-semibold text-white transition-colors hover:bg-sky-700 disabled:opacity-60"
+                  >
+                    <Upload className="h-3.5 w-3.5" />
+                    {isUploadingAvatar ? 'กำลังอัปโหลด...' : 'เลือกรูปโปรไฟล์จากเครื่อง'}
+                  </button>
+
+                  {avatarUrl && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAvatarUrl('');
+                        setAvatarUrlInput('');
+                      }}
+                      className="inline-flex items-center gap-1 rounded-lg border border-gray-300 bg-white px-3 py-2 text-xs font-medium text-red-600 transition-colors hover:bg-red-50"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                      ลบรูป
+                    </button>
+                  )}
+                </div>
+
+                <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+                  <input
+                    type="url"
+                    value={avatarUrlInput}
+                    onChange={(e) => setAvatarUrlInput(e.target.value)}
+                    placeholder="หรือวางลิงก์รูปภาพ https://..."
+                    className="w-full rounded-lg border border-gray-300 bg-white px-3 py-1.5 text-xs text-gray-900 focus:border-sky-600 focus:outline-none sm:max-w-sm"
+                  />
+                  <button
+                    type="button"
+                    onClick={handleApplyAvatarUrl}
+                    className="self-start rounded-lg border border-gray-300 bg-white px-3 py-1.5 text-xs font-semibold text-gray-700 hover:bg-gray-100 sm:self-auto"
+                  >
+                    ใช้ลิงก์นี้
+                  </button>
+                </div>
+              </div>
+            </div>
 
             {/* Type selection */}
             <div className="mt-6">
@@ -544,134 +795,274 @@ export function TechnicianView({
           <div className="rounded-xl border border-gray-200 bg-white p-6">
             <h2 className="text-lg font-bold text-slate-900">จัดการรูปภาพผลงาน (Portfolio)</h2>
             <p className="mt-1 text-sm text-gray-600">
-              เพิ่มตัวอย่างผลงานที่ผ่านมาเพื่อให้ลูกค้ามั่นใจก่อนตัดสินใจติดต่อ (เลือกรูปจำลองได้ทันทีหรือใส่ URL)
+              เพิ่ม แก้ไข หรือลบรูปภาพผลงานของคุณได้โดยตรง สามารถอัปโหลดรูปจากเครื่อง เลือกรูปตัวอย่าง หรือวางลิงก์รูปภาพ
             </p>
 
             {/* Add portfolio item */}
-            <div className="mt-5 grid grid-cols-1 gap-4 rounded-xl bg-gray-50 p-4 lg:grid-cols-12">
-              <div className="lg:col-span-4">
-                <label htmlFor="pf-title" className="block text-xs font-semibold text-gray-700">
-                  ชื่อผลงาน
-                </label>
-                <input
-                  id="pf-title"
-                  type="text"
-                  value={pfTitle}
-                  onChange={(e) => setPfTitle(e.target.value)}
-                  placeholder="เช่น ติดตั้งกล้อง CCTV โรงงาน 16 ตัว"
-                  className="mt-1 w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 focus:border-sky-600 focus:outline-none"
-                />
-              </div>
+            <div className="mt-5 rounded-xl bg-gray-50 p-4">
+              <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
+                <div className="lg:col-span-3">
+                  <SmartImage
+                    src={pfCustomUrl.trim() || pfImageUrl}
+                    alt="ตัวอย่างรูปผลงานที่จะเพิ่ม"
+                    fallbackLabel="รูปผลงาน"
+                    className="aspect-[4/3] w-full rounded-lg border border-gray-200 object-cover"
+                  />
+                </div>
 
-              <div className="lg:col-span-4">
-                <label htmlFor="pf-desc" className="block text-xs font-semibold text-gray-700">
-                  รายละเอียดสั้น ๆ
-                </label>
-                <input
-                  id="pf-desc"
-                  type="text"
-                  value={pfDesc}
-                  onChange={(e) => setPfDesc(e.target.value)}
-                  placeholder="เช่น เดินท่อ EMT เรียบร้อย ดูผ่านมือถือได้"
-                  className="mt-1 w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 focus:border-sky-600 focus:outline-none"
-                />
-              </div>
+                <div className="space-y-3 lg:col-span-9">
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-12">
+                    <div className="sm:col-span-6">
+                      <label htmlFor="pf-title" className="block text-xs font-semibold text-gray-700">
+                        ชื่อผลงาน
+                      </label>
+                      <input
+                        id="pf-title"
+                        type="text"
+                        value={pfTitle}
+                        onChange={(e) => setPfTitle(e.target.value)}
+                        placeholder="เช่น ติดตั้งกล้อง CCTV โรงงาน 16 ตัว"
+                        className="mt-1 w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 focus:border-sky-600 focus:outline-none"
+                      />
+                    </div>
+                    <div className="sm:col-span-4">
+                      <label htmlFor="pf-preset" className="block text-xs font-semibold text-gray-700">
+                        เลือกรูปตัวอย่าง
+                      </label>
+                      <select
+                        id="pf-preset"
+                        value={
+                          PORTFOLIO_PRESETS.some((p) => p.url === pfImageUrl)
+                            ? pfImageUrl
+                            : ''
+                        }
+                        onChange={(e) => {
+                          if (e.target.value) {
+                            setPfImageUrl(e.target.value);
+                            setPfCustomUrl('');
+                          }
+                        }}
+                        className="mt-1 w-full rounded-lg border border-gray-300 bg-white px-2.5 py-2 text-sm text-gray-900 focus:border-sky-600 focus:outline-none"
+                      >
+                        <option value="" disabled>
+                          -- รูปที่อัปโหลดเอง --
+                        </option>
+                        {PORTFOLIO_PRESETS.map((preset) => (
+                          <option key={preset.url} value={preset.url}>
+                            {preset.label}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div className="sm:col-span-2">
+                      <label htmlFor="pf-year" className="block text-xs font-semibold text-gray-700">
+                        ปีที่ทำ
+                      </label>
+                      <input
+                        id="pf-year"
+                        type="text"
+                        value={pfYear}
+                        onChange={(e) => setPfYear(e.target.value)}
+                        className="mt-1 w-full rounded-lg border border-gray-300 bg-white px-2.5 py-2 text-sm text-gray-900 tabular-nums focus:border-sky-600 focus:outline-none"
+                      />
+                    </div>
+                  </div>
 
-              <div className="lg:col-span-2">
-                <label htmlFor="pf-preset" className="block text-xs font-semibold text-gray-700">
-                  เลือกรูปผลงาน
-                </label>
-                <select
-                  id="pf-preset"
-                  value={pfImageUrl}
-                  onChange={(e) => setPfImageUrl(e.target.value)}
-                  className="mt-1 w-full rounded-lg border border-gray-300 bg-white px-2.5 py-2 text-sm text-gray-900 focus:border-sky-600 focus:outline-none"
-                >
-                  {PORTFOLIO_PRESETS.map((preset) => (
-                    <option key={preset.url} value={preset.url}>
-                      {preset.label}
-                    </option>
-                  ))}
-                </select>
-              </div>
+                  <div>
+                    <label htmlFor="pf-desc" className="block text-xs font-semibold text-gray-700">
+                      รายละเอียดสั้น ๆ
+                    </label>
+                    <input
+                      id="pf-desc"
+                      type="text"
+                      value={pfDesc}
+                      onChange={(e) => setPfDesc(e.target.value)}
+                      placeholder="เช่น เดินท่อ EMT เรียบร้อย ดูผ่านมือถือได้"
+                      className="mt-1 w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 focus:border-sky-600 focus:outline-none"
+                    />
+                  </div>
 
-              <div className="flex items-end lg:col-span-2">
-                <button
-                  type="button"
-                  onClick={handleAddPortfolio}
-                  disabled={!pfTitle.trim()}
-                  className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg bg-sky-600 px-3.5 py-2 text-sm font-semibold text-white transition-colors hover:bg-sky-700 disabled:cursor-not-allowed disabled:opacity-50"
-                >
-                  <ImagePlus className="h-4 w-4" />
-                  เพิ่มผลงาน
-                </button>
+                  <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <input
+                        ref={pfFileInputRef}
+                        type="file"
+                        accept="image/*"
+                        onChange={(e) => handlePortfolioFileChange(e, 'new')}
+                        className="hidden"
+                      />
+                      <button
+                        type="button"
+                        disabled={isUploadingPf}
+                        onClick={() => pfFileInputRef.current?.click()}
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-sky-600 bg-white px-3 py-1.5 text-xs font-semibold text-sky-700 transition-colors hover:bg-sky-50"
+                      >
+                        <Upload className="h-3.5 w-3.5" />
+                        {isUploadingPf ? 'กำลังย่อรูป...' : 'อัปโหลดรูปจากเครื่อง'}
+                      </button>
+                      <input
+                        type="url"
+                        value={pfCustomUrl}
+                        onChange={(e) => setPfCustomUrl(e.target.value)}
+                        placeholder="หรือวางลิงก์รูป https://..."
+                        className="w-52 rounded-lg border border-gray-300 bg-white px-2.5 py-1.5 text-xs text-gray-900 focus:border-sky-600 focus:outline-none"
+                      />
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={handleAddPortfolio}
+                      disabled={!pfTitle.trim()}
+                      className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-sky-600 px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-sky-700 disabled:cursor-not-allowed disabled:opacity-50 whitespace-nowrap"
+                    >
+                      <ImagePlus className="h-4 w-4" />
+                      เพิ่มผลงาน
+                    </button>
+                  </div>
+                </div>
               </div>
             </div>
 
-            {/* Optional custom URL input */}
-            <div className="mt-3 flex flex-col gap-2 sm:flex-row sm:items-center">
-              <label htmlFor="pf-year" className="text-xs font-medium text-gray-500 whitespace-nowrap">
-                ปีที่ดำเนินการ:
-              </label>
-              <input
-                id="pf-year"
-                type="text"
-                value={pfYear}
-                onChange={(e) => setPfYear(e.target.value)}
-                className="w-24 rounded-md border border-gray-300 px-2.5 py-1 text-xs text-gray-900 tabular-nums focus:border-sky-600 focus:outline-none"
-              />
-              <span className="text-xs text-gray-400">
-                * หลังเพิ่มหรือลบผลงาน กรุณากดปุ่ม &ldquo;บันทึกโปรไฟล์&rdquo; เพื่ออัปเดตไปหน้ารวมช่าง
-              </span>
-            </div>
+            <p className="mt-2.5 text-xs text-gray-500">
+              * หลังเพิ่ม แก้ไข หรือลบผลงาน กรุณากดปุ่ม &ldquo;บันทึกโปรไฟล์ทั้งหมด&rdquo; เพื่ออัปเดตข้อมูลไปยังหน้าลูกค้า
+            </p>
 
-            {/* Existing portfolio grid */}
+            {/* Existing portfolio grid with inline edit */}
             {portfolio.length === 0 ? (
               <p className="mt-5 rounded-lg border border-dashed border-gray-300 px-4 py-8 text-center text-sm text-gray-500">
                 ยังไม่มีรายการผลงาน กรุณาเพิ่มตัวอย่างผลงานด้านบน
               </p>
             ) : (
               <div className="mt-5 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-                {portfolio.map((item) => (
-                  <div
-                    key={item.id}
-                    className="flex flex-col overflow-hidden rounded-lg border border-gray-200 bg-white"
-                  >
-                    <SmartImage
-                      src={item.imageUrl}
-                      alt={item.title}
-                      fallbackLabel={item.title}
-                      className="aspect-[4/3] w-full object-cover"
-                    />
-                    <div className="flex flex-1 flex-col p-3.5">
-                      <p className="text-sm font-semibold text-gray-900">{item.title}</p>
-                      <p className="mt-1 line-clamp-2 text-xs text-gray-600">{item.description}</p>
-                      <div className="mt-auto flex items-center justify-between pt-3">
-                        <span className="text-xs text-gray-400 tabular-nums">
-                          ปี {item.completedYear}
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => handleRemovePortfolio(item.id)}
-                          className="inline-flex items-center gap-1 text-xs font-medium text-red-600 hover:text-red-700"
-                        >
-                          <Trash2 className="h-3.5 w-3.5" />
-                          ลบ
-                        </button>
+                {portfolio.map((item) => {
+                  const isEditingThis = editingPfId === item.id;
+                  if (isEditingThis) {
+                    return (
+                      <div
+                        key={item.id}
+                        className="flex flex-col overflow-hidden rounded-lg border-2 border-sky-500 bg-white p-3.5"
+                      >
+                        <SmartImage
+                          src={editPfImageUrl}
+                          alt={editPfTitle}
+                          fallbackLabel={editPfTitle}
+                          className="aspect-[4/3] w-full rounded-md object-cover"
+                        />
+                        <div className="mt-2 flex items-center gap-2">
+                          <input
+                            ref={editPfFileInputRef}
+                            type="file"
+                            accept="image/*"
+                            onChange={(e) => handlePortfolioFileChange(e, 'edit')}
+                            className="hidden"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => editPfFileInputRef.current?.click()}
+                            className="inline-flex items-center gap-1 rounded-md border border-sky-600 px-2.5 py-1 text-xs font-semibold text-sky-700 hover:bg-sky-50"
+                          >
+                            <Upload className="h-3 w-3" />
+                            เปลี่ยนรูป
+                          </button>
+                        </div>
+                        <input
+                          type="text"
+                          value={editPfTitle}
+                          onChange={(e) => setEditPfTitle(e.target.value)}
+                          placeholder="ชื่อผลงาน"
+                          className="mt-2 w-full rounded-md border border-gray-300 px-2.5 py-1.5 text-sm font-semibold text-gray-900 focus:border-sky-600 focus:outline-none"
+                        />
+                        <textarea
+                          rows={2}
+                          value={editPfDesc}
+                          onChange={(e) => setEditPfDesc(e.target.value)}
+                          placeholder="รายละเอียดผลงาน"
+                          className="mt-2 w-full rounded-md border border-gray-300 px-2.5 py-1.5 text-xs text-gray-700 focus:border-sky-600 focus:outline-none"
+                        />
+                        <div className="mt-2 flex items-center justify-between gap-2">
+                          <input
+                            type="text"
+                            value={editPfYear}
+                            onChange={(e) => setEditPfYear(e.target.value)}
+                            placeholder="ปี"
+                            className="w-20 rounded-md border border-gray-300 px-2 py-1 text-xs text-gray-900 tabular-nums focus:border-sky-600 focus:outline-none"
+                          />
+                          <div className="flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => setEditingPfId(null)}
+                              className="rounded-md border border-gray-300 px-2.5 py-1 text-xs font-medium text-gray-600 hover:bg-gray-50"
+                            >
+                              ยกเลิก
+                            </button>
+                            <button
+                              type="button"
+                              onClick={handleSaveEditPortfolio}
+                              className="inline-flex items-center gap-1 rounded-md bg-blue-900 px-2.5 py-1 text-xs font-semibold text-white hover:bg-blue-800"
+                            >
+                              <Check className="h-3 w-3" />
+                              ตกลง
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  }
+
+                  return (
+                    <div
+                      key={item.id}
+                      className="flex flex-col overflow-hidden rounded-lg border border-gray-200 bg-white"
+                    >
+                      <SmartImage
+                        src={item.imageUrl}
+                        alt={item.title}
+                        fallbackLabel={item.title}
+                        className="aspect-[4/3] w-full object-cover"
+                      />
+                      <div className="flex flex-1 flex-col p-3.5">
+                        <p className="text-sm font-semibold text-gray-900">{item.title}</p>
+                        <p className="mt-1 line-clamp-2 text-xs text-gray-600">
+                          {item.description}
+                        </p>
+                        <div className="mt-auto flex items-center justify-between pt-3">
+                          <span className="text-xs text-gray-400 tabular-nums">
+                            ปี {item.completedYear}
+                          </span>
+                          <div className="flex items-center gap-3">
+                            <button
+                              type="button"
+                              onClick={() => handleStartEditPortfolio(item)}
+                              className="inline-flex items-center gap-1 text-xs font-medium text-sky-700 hover:text-sky-800"
+                            >
+                              <Pencil className="h-3.5 w-3.5" />
+                              แก้ไข
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleRemovePortfolio(item.id)}
+                              className="inline-flex items-center gap-1 text-xs font-medium text-red-600 hover:text-red-700"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                              ลบ
+                            </button>
+                          </div>
+                        </div>
                       </div>
                     </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             )}
 
             <div className="mt-6 flex justify-end border-t border-gray-100 pt-5">
               <button
                 type="submit"
-                className="inline-flex items-center gap-2 rounded-lg bg-blue-900 px-6 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-blue-800"
+                disabled={isSaving}
+                className="inline-flex items-center gap-2 rounded-lg bg-blue-900 px-6 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-blue-800 disabled:cursor-not-allowed disabled:opacity-60"
               >
                 <Save className="h-4 w-4" />
-                บันทึกโปรไฟล์ทั้งหมด
+                {isSaving ? 'กำลังบันทึก...' : 'บันทึกโปรไฟล์ทั้งหมด'}
               </button>
             </div>
           </div>
@@ -686,7 +1077,7 @@ export function TechnicianView({
               <button
                 type="button"
                 onClick={() => setJobCategoryFilter('all')}
-                className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap ${
+                className={`whitespace-nowrap rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
                   jobCategoryFilter === 'all'
                     ? 'bg-blue-900 text-white'
                     : 'bg-gray-200/70 text-gray-700 hover:bg-gray-200'
@@ -699,7 +1090,7 @@ export function TechnicianView({
                   key={cat.id}
                   type="button"
                   onClick={() => setJobCategoryFilter(cat.id)}
-                  className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap ${
+                  className={`whitespace-nowrap rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
                     jobCategoryFilter === cat.id
                       ? 'bg-sky-600 text-white'
                       : 'bg-gray-200/70 text-gray-700 hover:bg-gray-200'
@@ -761,7 +1152,8 @@ export function TechnicianView({
                           <span aria-hidden="true" className="mx-2">
                             ·
                           </span>
-                          ติดต่อ: <span className="tabular-nums font-medium">{job.customerPhone}</span>
+                          ติดต่อ:{' '}
+                          <span className="font-medium tabular-nums">{job.customerPhone}</span>
                           <span aria-hidden="true" className="mx-2">
                             ·
                           </span>
@@ -788,12 +1180,15 @@ export function TechnicianView({
                             onClick={() => {
                               if (!activeProfile) {
                                 setActiveTab('profile');
-                                onNotify?.('กรุณาสร้างและบันทึกโปรไฟล์ช่างของคุณก่อนกดสมัครรับงาน', 'info');
+                                onNotify?.(
+                                  'กรุณาสร้างและบันทึกโปรไฟล์ช่างของคุณก่อนกดสมัครรับงาน',
+                                  'info'
+                                );
                                 return;
                               }
                               setApplyingJob(job);
                             }}
-                            className="rounded-lg bg-blue-900 px-5 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-blue-800 whitespace-nowrap"
+                            className="whitespace-nowrap rounded-lg bg-blue-900 px-5 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-blue-800"
                           >
                             สมัครรับงานนี้
                           </button>
@@ -844,7 +1239,10 @@ export function TechnicianView({
                 <p className="text-xs font-medium text-gray-500">สมัครในนามโปรไฟล์</p>
                 <p className="mt-0.5 text-sm font-semibold text-blue-900">
                   {activeProfile.name} (
-                  {activeProfile.type === 'team' ? `ทีมช่าง ${activeProfile.teamSize} คน` : 'ช่างคนเดียว'})
+                  {activeProfile.type === 'team'
+                    ? `ทีมช่าง ${activeProfile.teamSize} คน`
+                    : 'ช่างคนเดียว'}
+                  )
                 </p>
               </div>
 

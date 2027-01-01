@@ -40,6 +40,7 @@ export interface TechnicianProfile {
   serviceArea: string;
   experienceYears: number;
   bio: string;
+  avatarUrl?: string;
   portfolio: PortfolioItem[];
   status: ApprovalStatus;
   featured: boolean;

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { CheckCircle2, Info, Lock, X } from 'lucide-react';
 import { User as FirebaseUser, onAuthStateChanged, signOut } from 'firebase/auth';
 import {
@@ -71,6 +71,7 @@ export default function App() {
     applications: true,
   });
   const [dbError, setDbError] = useState<string | null>(null);
+  const unsubApplicationsRef = useRef<(() => void) | null>(null);
 
   // Modals & notifications
   const [isPostJobOpen, setIsPostJobOpen] = useState(false);
@@ -98,6 +99,10 @@ export default function App() {
     const unsubscribe = onAuthStateChanged(auth, (currentUser) => {
       setUser(currentUser);
       setAuthReady(true);
+      if (!currentUser) {
+        setApplications([]);
+        setDbError(null);
+      }
       if (!isAdminUser(currentUser)) {
         setActiveRole((curr) => (curr === 'admin' ? 'customer' : curr));
       }
@@ -105,12 +110,19 @@ export default function App() {
     return () => unsubscribe();
   }, []);
 
-  // Real-time listeners for technicians, jobs, and applications
+  // Public real-time listeners for technicians and jobs
   useEffect(() => {
     const handleListenError = (collectionName: string, err: unknown) => {
       console.error(`Firestore ${collectionName} listener error:`, err);
+      const code =
+        typeof err === 'object' && err !== null && 'code' in err
+          ? String((err as { code: unknown }).code)
+          : '';
       const message = err instanceof Error ? err.message : 'ไม่สามารถเชื่อมต่อฐานข้อมูลได้';
-      setDbError(`เกิดข้อผิดพลาดในการเชื่อมต่อ Firestore (${collectionName}): ${message}`);
+      // Do not show permission errors to unauthenticated visitors browsing the homepage
+      if (code !== 'permission-denied' || Boolean(auth.currentUser)) {
+        setDbError(`เกิดข้อผิดพลาดในการเชื่อมต่อ Firestore (${collectionName}): ${message}`);
+      }
       setLoadingMap((prev) => ({ ...prev, [collectionName]: false }));
     };
 
@@ -142,6 +154,27 @@ export default function App() {
       (err) => handleListenError('jobs', err)
     );
 
+    return () => {
+      unsubTechnicians();
+      unsubJobs();
+    };
+  }, []);
+
+  // Authenticated-only real-time listener for applications
+  useEffect(() => {
+    if (unsubApplicationsRef.current) {
+      unsubApplicationsRef.current();
+      unsubApplicationsRef.current = null;
+    }
+
+    if (!authReady || !user) {
+      setApplications([]);
+      setLoadingMap((prev) => ({ ...prev, applications: false }));
+      setDbError((curr) => (curr && curr.includes('(applications)') ? null : curr));
+      return;
+    }
+
+    setLoadingMap((prev) => ({ ...prev, applications: true }));
     const unsubApplications = onSnapshot(
       collection(db, 'applications'),
       (snapshot) => {
@@ -151,17 +184,35 @@ export default function App() {
         });
         setApplications(sortByDateDesc(rows));
         setLoadingMap((prev) => ({ ...prev, applications: false }));
-        setDbError(null);
+        setDbError((curr) => (curr && curr.includes('(applications)') ? null : curr));
       },
-      (err) => handleListenError('applications', err)
+      (err) => {
+        console.error('Firestore applications listener error:', err);
+        const code =
+          typeof err === 'object' && err !== null && 'code' in err
+            ? String((err as { code: unknown }).code)
+            : '';
+        const message = err instanceof Error ? err.message : 'ไม่สามารถเชื่อมต่อฐานข้อมูลได้';
+        const isPermissionError =
+          code === 'permission-denied' ||
+          message.toLowerCase().includes('missing or insufficient permissions');
+        setApplications([]);
+        setLoadingMap((prev) => ({ ...prev, applications: false }));
+        if (!isPermissionError) {
+          setDbError(`เกิดข้อผิดพลาดในการเชื่อมต่อ Firestore (applications): ${message}`);
+        }
+      }
     );
 
+    unsubApplicationsRef.current = unsubApplications;
+
     return () => {
-      unsubTechnicians();
-      unsubJobs();
-      unsubApplications();
+      if (unsubApplicationsRef.current) {
+        unsubApplicationsRef.current();
+        unsubApplicationsRef.current = null;
+      }
     };
-  }, []);
+  }, [authReady, user?.uid]);
 
   // Safely sync activeTechId to a profile the current user owns (or any profile for admin)
   useEffect(() => {
@@ -201,10 +252,17 @@ export default function App() {
   };
 
   const handleSignOut = async () => {
+    if (unsubApplicationsRef.current) {
+      unsubApplicationsRef.current();
+      unsubApplicationsRef.current = null;
+    }
+    setApplications([]);
+    setActiveTechId('');
+    setDbError(null);
+    setActiveRole('customer');
+    setIsPostJobOpen(false);
     try {
       await signOut(auth);
-      setActiveRole('customer');
-      setIsPostJobOpen(false);
       showToast('ออกจากระบบเรียบร้อยแล้ว', 'info');
     } catch (err) {
       console.error('Error signing out:', err);
@@ -268,36 +326,116 @@ export default function App() {
     }
   };
 
-  const handleSaveProfile = async (profile: TechnicianProfile, isNew: boolean) => {
+  const stripUndefined = (obj: Record<string, unknown>): Record<string, unknown> => {
+    const cleaned: Record<string, unknown> = {};
+    Object.entries(obj).forEach(([key, value]) => {
+      if (value === undefined) return;
+      if (Array.isArray(value)) {
+        cleaned[key] = value.map((item) =>
+          item && typeof item === 'object'
+            ? stripUndefined(item as Record<string, unknown>)
+            : item
+        );
+      } else if (value && typeof value === 'object') {
+        cleaned[key] = stripUndefined(value as Record<string, unknown>);
+      } else {
+        cleaned[key] = value;
+      }
+    });
+    return cleaned;
+  };
+
+  const getThaiFirestoreError = (err: unknown): string => {
+    const code =
+      typeof err === 'object' && err !== null && 'code' in err
+        ? String((err as { code: unknown }).code)
+        : '';
+    switch (code) {
+      case 'permission-denied':
+        return 'ไม่มีสิทธิ์บันทึกข้อมูล (permission-denied) กรุณาตรวจสอบ Firestore Rules ใน Firebase Console ให้บัญชีที่ล็อกอินสามารถเขียนข้อมูลใน collection "technicians" ได้';
+      case 'unauthenticated':
+        return 'เซสชันการเข้าสู่ระบบหมดอายุ (unauthenticated) กรุณาออกจากระบบแล้วเข้าสู่ระบบใหม่';
+      case 'resource-exhausted':
+        return 'ขนาดข้อมูลหรือโควต้า Firestore เต็ม (resource-exhausted) กรุณาลดจำนวนรูปภาพแล้วลองใหม่';
+      case 'invalid-argument':
+        return 'รูปแบบข้อมูลหรือขนาดไฟล์ไม่ถูกต้อง (invalid-argument) กรุณาลดขนาดหรือจำนวนรูปภาพ';
+      case 'unavailable':
+        return 'ไม่สามารถเชื่อมต่อเซิร์ฟเวอร์ Firestore ได้ชั่วคราว (unavailable) กรุณาลองใหม่อีกครั้ง';
+      default:
+        return `ไม่สามารถบันทึกโปรไฟล์ลง Firestore ได้${code ? ` (${code})` : ''} กรุณาลองใหม่อีกครั้ง`;
+    }
+  };
+
+  const handleSaveProfile = async (
+    profile: TechnicianProfile,
+    isNew: boolean
+  ): Promise<{ ok: boolean; error?: string }> => {
     if (!user) {
       openAuthPrompt('กรุณาเข้าสู่ระบบก่อนบันทึกโปรไฟล์ช่าง', 'technicianProfile');
-      return;
+      return { ok: false, error: 'กรุณาเข้าสู่ระบบก่อนบันทึกโปรไฟล์ช่าง' };
     }
     const { id, ...profileData } = profile;
+    const existing = !isNew ? technicians.find((t) => t.id === id) : undefined;
+    if (existing && !isAdmin && existing.ownerUid !== user.uid) {
+      const msg = 'คุณสามารถแก้ไขได้เฉพาะโปรไฟล์ของตนเองเท่านั้น';
+      showToast(msg, 'warning');
+      return { ok: false, error: msg };
+    }
+
+    const docId = id || `tech-${Date.now()}`;
+    const editablePayload = {
+      name: profileData.name,
+      type: profileData.type,
+      teamSize: profileData.teamSize,
+      categories: profileData.categories,
+      phone: profileData.phone,
+      lineId: profileData.lineId ?? '',
+      serviceArea: profileData.serviceArea,
+      experienceYears: profileData.experienceYears,
+      bio: profileData.bio,
+      avatarUrl: profileData.avatarUrl ?? '',
+      portfolio: profileData.portfolio,
+      updatedAt: profileData.updatedAt,
+    };
+
+    const cleanData = stripUndefined(
+      isNew || !existing
+        ? {
+            ...profileData,
+            ownerUid: user.uid,
+          }
+        : isAdmin
+        ? {
+            ...editablePayload,
+            status: profileData.status,
+            featured: profileData.featured,
+          }
+        : editablePayload
+    );
+
+    const approxBytes = new Blob([JSON.stringify(cleanData)]).size;
+    if (approxBytes > 900 * 1024) {
+      const msg =
+        'ขนาดรูปภาพรวมในโปรไฟล์ใหญ่เกินขีดจำกัดของ Firestore (ประมาณ 1 MB) กรุณาลบรูปผลงานบางรูปหรือเลือกรูปที่มีขนาดเล็กลง';
+      showToast(msg, 'warning');
+      return { ok: false, error: msg };
+    }
+
     try {
-      if (isNew) {
-        const docId = id || `tech-${Date.now()}`;
-        await setDoc(doc(db, 'technicians', docId), {
-          ...profileData,
-          ownerUid: user.uid,
-        });
+      if (isNew || !existing) {
+        await setDoc(doc(db, 'technicians', docId), cleanData);
         setActiveTechId(docId);
         showToast(`สร้างโปรไฟล์ "${profile.name}" และบันทึกข้อมูลเรียบร้อยแล้ว`);
       } else {
-        const existing = technicians.find((t) => t.id === id);
-        if (existing && !isAdmin && existing.ownerUid !== user.uid) {
-          showToast('คุณสามารถแก้ไขได้เฉพาะโปรไฟล์ของตนเองเท่านั้น', 'warning');
-          return;
-        }
-        await updateDoc(doc(db, 'technicians', id), {
-          ...profileData,
-          ownerUid: existing?.ownerUid || user.uid,
-        });
+        await updateDoc(doc(db, 'technicians', docId), cleanData);
         showToast(`บันทึกการแก้ไขโปรไฟล์ "${profile.name}" เรียบร้อยแล้ว`);
       }
+      return { ok: true };
     } catch (err) {
       console.error('Error saving technician profile:', err);
-      showToast('ไม่สามารถบันทึกโปรไฟล์ลง Firestore ได้ กรุณาลองใหม่อีกครั้ง', 'warning');
+      const msg = getThaiFirestoreError(err);
+      showToast(msg, 'warning');
+      return { ok: false, error: msg };
     }
   };
 
