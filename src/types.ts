@@ -42,6 +42,13 @@ export interface PortfolioItem {
   completedYear: string;
 }
 
+export interface GeoPoint {
+  lat: number;
+  lng: number;
+  label?: string;
+  updatedAt?: string;
+}
+
 export interface TechnicianProfile {
   id: string;
   name: string;
@@ -51,6 +58,12 @@ export interface TechnicianProfile {
   phone: string;
   lineId?: string;
   serviceArea: string;
+  baseZoneId?: string;
+  baseProvince?: string;
+  baseDistrict?: string;
+  serviceProvinces?: string[];
+  serviceRadiusKm?: number; // 0 = nationwide / unlimited
+  location?: GeoPoint;
   experienceYears: number;
   bio: string;
   avatarUrl?: string;
@@ -70,6 +83,7 @@ export interface JobPost {
   budget: number;
   budgetNote?: string;
   province: string;
+  location?: GeoPoint;
   customerName: string;
   customerPhone: string;
   customerUid?: string;

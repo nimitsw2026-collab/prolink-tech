@@ -10,6 +10,7 @@ import {
   addDoc,
   collection,
   deleteDoc,
+  deleteField,
   doc,
   onSnapshot,
   query,
@@ -27,6 +28,7 @@ import { NEW_CATEGORY_SAMPLE_TECHNICIANS } from './data/seed';
 import { auth, db } from './firebase';
 import {
   ApprovalStatus,
+  GeoPoint,
   JobApplication,
   JobPost,
   TechnicianProfile,
@@ -156,12 +158,35 @@ export default function App() {
     }
   };
 
-  // Modals & notifications
+  // Modals, location & notifications
+  const [customerLocation, setCustomerLocation] = useState<GeoPoint | null>(() => {
+    try {
+      const saved = window.sessionStorage.getItem('prolink_customer_location');
+      if (!saved) return null;
+      const parsed = JSON.parse(saved) as GeoPoint;
+      return typeof parsed?.lat === 'number' && typeof parsed?.lng === 'number' ? parsed : null;
+    } catch {
+      return null;
+    }
+  });
   const [isPostJobOpen, setIsPostJobOpen] = useState(false);
   const [editingJob, setEditingJob] = useState<JobPost | null>(null);
   const [selectedJobIdForApplicants, setSelectedJobIdForApplicants] = useState<string | null>(null);
   const [viewingTech, setViewingTech] = useState<TechnicianProfile | null>(null);
   const [toast, setToast] = useState<ToastMessage | null>(null);
+
+  const handleChangeCustomerLocation = (loc: GeoPoint | null) => {
+    setCustomerLocation(loc);
+    try {
+      if (loc) {
+        window.sessionStorage.setItem('prolink_customer_location', JSON.stringify(loc));
+      } else {
+        window.sessionStorage.removeItem('prolink_customer_location');
+      }
+    } catch {
+      // Ignore storage errors
+    }
+  };
 
   const selectedJobForApplicants = selectedJobIdForApplicants
     ? jobs.find((j) => j.id === selectedJobIdForApplicants) || null
@@ -588,10 +613,14 @@ export default function App() {
     }
     await runWithLock(`updateJob:${jobId}`, async () => {
       try {
-        await updateDoc(doc(db, 'jobs', jobId), {
+        const updatePayload: Record<string, unknown> = {
           ...jobData,
           updatedAt: new Date().toISOString(),
-        });
+        };
+        if (target.location && !jobData.location) {
+          updatePayload.location = deleteField();
+        }
+        await updateDoc(doc(db, 'jobs', jobId), updatePayload);
         setEditingJob(null);
         showToast('บันทึกการแก้ไขประกาศงานเรียบร้อยแล้ว');
       } catch (err) {
@@ -669,6 +698,12 @@ export default function App() {
       phone: profileData.phone,
       lineId: profileData.lineId ?? '',
       serviceArea: profileData.serviceArea,
+      baseZoneId: profileData.baseZoneId ?? '',
+      baseProvince: profileData.baseProvince ?? '',
+      baseDistrict: profileData.baseDistrict ?? '',
+      serviceProvinces: profileData.serviceProvinces ?? [],
+      serviceRadiusKm: profileData.serviceRadiusKm,
+      location: profileData.location,
       experienceYears: profileData.experienceYears,
       bio: profileData.bio,
       avatarUrl: profileData.avatarUrl ?? '',
@@ -705,7 +740,11 @@ export default function App() {
         setActiveTechId(docId);
         showToast(`สร้างโปรไฟล์ "${profile.name}" และบันทึกข้อมูลเรียบร้อยแล้ว`);
       } else {
-        await updateDoc(doc(db, 'technicians', docId), cleanData);
+        const updatePayload =
+          existing.location && !profileData.location
+            ? { ...cleanData, location: deleteField() }
+            : cleanData;
+        await updateDoc(doc(db, 'technicians', docId), updatePayload);
         showToast(`บันทึกการแก้ไขโปรไฟล์ "${profile.name}" เรียบร้อยแล้ว`);
       }
       return { ok: true };
@@ -1110,6 +1149,8 @@ export default function App() {
             selectedCategory={selectedCategory}
             currentUserUid={user?.uid}
             isAdmin={isAdmin}
+            customerLocation={customerLocation}
+            onChangeCustomerLocation={handleChangeCustomerLocation}
             onSelectCategory={setSelectedCategory}
             onOpenPostJob={handleRequestPostJob}
             onViewTechnician={(tech) => setViewingTech(tech)}
@@ -1239,7 +1280,11 @@ export default function App() {
         )}
 
         {viewingTech && (
-          <TechnicianDetailModal technician={viewingTech} onClose={() => setViewingTech(null)} />
+          <TechnicianDetailModal
+            technician={viewingTech}
+            customerLocation={customerLocation}
+            onClose={() => setViewingTech(null)}
+          />
         )}
 
         {isAuthOpen && (

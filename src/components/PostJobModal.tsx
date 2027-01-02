@@ -1,7 +1,8 @@
 import { FormEvent, useEffect, useState } from 'react';
-import { X } from 'lucide-react';
+import { CheckCircle2, LocateFixed, X } from 'lucide-react';
 import { CATEGORIES, THAI_PROVINCES } from '../data/seed';
-import { JobPost, TechnicianType, TradeCategory } from '../types';
+import { GeoPoint, JobPost, TechnicianType, TradeCategory } from '../types';
+import { requestCurrentLocation } from '../utils/location';
 
 interface PostJobModalProps {
   isOpen: boolean;
@@ -26,6 +27,9 @@ export function PostJobModal({
   const [preferredType, setPreferredType] = useState<'any' | TechnicianType>('any');
   const [budget, setBudget] = useState('');
   const [province, setProvince] = useState('กรุงเทพมหานคร');
+  const [location, setLocation] = useState<GeoPoint | undefined>(undefined);
+  const [isLocating, setIsLocating] = useState(false);
+  const [locationHint, setLocationHint] = useState('');
   const [description, setDescription] = useState('');
   const [customerName, setCustomerName] = useState('');
   const [customerPhone, setCustomerPhone] = useState('');
@@ -39,6 +43,7 @@ export function PostJobModal({
       setPreferredType(editingJob.preferredType);
       setBudget(String(editingJob.budget));
       setProvince(editingJob.province);
+      setLocation(editingJob.location);
       setDescription(editingJob.description);
       setCustomerName(editingJob.customerName);
       setCustomerPhone(editingJob.customerPhone);
@@ -48,10 +53,12 @@ export function PostJobModal({
       setPreferredType('any');
       setBudget('');
       setProvince('กรุงเทพมหานคร');
+      setLocation(undefined);
       setDescription('');
       setCustomerName('');
       setCustomerPhone('');
     }
+    setLocationHint('');
     setError('');
   }, [isOpen, editingJob]);
 
@@ -77,6 +84,7 @@ export function PostJobModal({
       preferredType,
       budget: numericBudget,
       province,
+      ...(location ? { location } : {}),
       description: description.trim(),
       customerName: customerName.trim(),
       customerPhone: customerPhone.trim(),
@@ -212,6 +220,72 @@ export function PostJobModal({
                 ))}
               </select>
             </div>
+          </div>
+
+          <div className="rounded-lg border border-sky-100 bg-sky-50/50 px-3.5 py-3">
+            <div className="flex flex-wrap items-center justify-between gap-2.5">
+              <div className="min-w-0">
+                <p className="text-xs font-semibold text-slate-800">
+                  แนบตำแหน่งหน้างานโดยประมาณ (ไม่บังคับ)
+                </p>
+                <p className="mt-0.5 text-[11px] text-gray-600">
+                  ช่วยให้ช่างใกล้พื้นที่ค้นพบงานของคุณง่ายขึ้น (ปัดเศษพิกัด ~100 เมตร เพื่อความเป็นส่วนตัว)
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={isLocating}
+                onClick={async () => {
+                  setLocationHint('');
+                  setIsLocating(true);
+                  try {
+                    const point = await requestCurrentLocation();
+                    setLocation(point);
+                    if (point.label && THAI_PROVINCES.includes(point.label)) {
+                      setProvince(point.label);
+                    }
+                    setLocationHint(
+                      `แนบพิกัดใกล้${point.label ? ` ${point.label}` : 'ตำแหน่งของคุณ'}แล้ว`
+                    );
+                  } catch (err) {
+                    setLocationHint(
+                      err instanceof Error ? err.message : 'ไม่สามารถระบุตำแหน่งได้'
+                    );
+                  } finally {
+                    setIsLocating(false);
+                  }
+                }}
+                className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-[#1E3A8A] px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-blue-800 disabled:opacity-60"
+              >
+                <LocateFixed className="h-3.5 w-3.5" />
+                {isLocating ? 'กำลังหาพิกัด...' : location ? 'อัปเดตพิกัด' : 'ใช้ตำแหน่งหน้างาน (GPS)'}
+              </button>
+            </div>
+
+            {location && (
+              <div className="mt-2 flex flex-wrap items-center gap-2 text-xs">
+                <span className="inline-flex items-center gap-1 font-medium text-emerald-700">
+                  <CheckCircle2 className="h-3.5 w-3.5" />
+                  {location.label ? `ใกล้ ${location.label}` : 'แนบพิกัดแล้ว'}{' '}
+                  <span className="tabular-nums text-gray-500">
+                    ({location.lat.toFixed(3)}, {location.lng.toFixed(3)})
+                  </span>
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setLocation(undefined);
+                    setLocationHint('');
+                  }}
+                  className="text-gray-500 hover:text-red-600"
+                >
+                  ลบพิกัด
+                </button>
+              </div>
+            )}
+            {!location && locationHint && (
+              <p className="mt-2 text-xs font-medium text-red-600">{locationHint}</p>
+            )}
           </div>
 
           <div>

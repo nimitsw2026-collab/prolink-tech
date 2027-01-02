@@ -1,21 +1,44 @@
 import { useState } from 'react';
 import { Briefcase, Check, Copy, MapPin, Phone, Star, User, Users, X } from 'lucide-react';
 import { CATEGORY_MAP } from '../data/seed';
-import { TechnicianProfile } from '../types';
+import { GeoPoint, TechnicianProfile } from '../types';
+import {
+  coversNationwide,
+  formatDistanceKm,
+  formatServiceRadiusLabel,
+  haversineDistanceKm,
+  resolveTechnicianLocation,
+} from '../utils/location';
 import { formatThaiDate } from '../utils/storage';
 import { SmartImage } from './SmartImage';
 
 interface TechnicianDetailModalProps {
   technician: TechnicianProfile | null;
+  customerLocation?: GeoPoint | null;
   onClose: () => void;
 }
 
-export function TechnicianDetailModal({ technician, onClose }: TechnicianDetailModalProps) {
+export function TechnicianDetailModal({
+  technician,
+  customerLocation = null,
+  onClose,
+}: TechnicianDetailModalProps) {
   const [copied, setCopied] = useState(false);
 
   if (!technician) return null;
 
   const isTeam = technician.type === 'team';
+  const techLoc = customerLocation ? resolveTechnicianLocation(technician) : null;
+  const distanceKm =
+    customerLocation && techLoc ? haversineDistanceKm(customerLocation, techLoc.point) : null;
+  const isNationwide = coversNationwide(technician);
+  const isWithinServiceRadius =
+    distanceKm !== null
+      ? isNationwide ||
+        (typeof technician.serviceRadiusKm === 'number' && technician.serviceRadiusKm > 0
+          ? distanceKm <= technician.serviceRadiusKm
+          : distanceKm <= 50)
+      : false;
 
   const handleCopyPhone = async () => {
     try {
@@ -133,6 +156,19 @@ export function TechnicianDetailModal({ technician, onClose }: TechnicianDetailM
               <div>
                 <p className="text-xs font-medium text-gray-500">พื้นที่ให้บริการ</p>
                 <p className="mt-0.5 text-sm font-medium text-gray-900">{technician.serviceArea}</p>
+                <p className="mt-0.5 text-xs text-gray-500">
+                  {formatServiceRadiusLabel(technician.serviceRadiusKm)}
+                </p>
+                {distanceKm !== null && (
+                  <p
+                    className={`mt-1 text-xs font-semibold tabular-nums ${
+                      isWithinServiceRadius ? 'text-emerald-700' : 'text-amber-700'
+                    }`}
+                  >
+                    ห่างจากคุณ {formatDistanceKm(distanceKm, techLoc?.isApproximate)}
+                    {isWithinServiceRadius ? ' · อยู่ในรัศมีบริการ' : ' · สอบถามค่าเดินทางเพิ่มได้'}
+                  </p>
+                )}
               </div>
             </div>
             <div className="flex items-start gap-2.5">

@@ -6,6 +6,8 @@ import {
   ClipboardList,
   Clock,
   ImagePlus,
+  LocateFixed,
+  MapPin,
   MessageSquare,
   Pencil,
   Phone,
@@ -19,8 +21,16 @@ import {
   X,
   XCircle,
 } from 'lucide-react';
+import {
+  REGION_ZONES,
+  RegionZoneId,
+  findZoneByProvince,
+  formatStructuredServiceArea,
+  parseServiceAreaToStructured,
+} from '../data/filterData';
 import { CATEGORIES, CATEGORY_MAP, PORTFOLIO_PRESETS } from '../data/seed';
 import {
+  GeoPoint,
   JobApplication,
   JobPost,
   PortfolioItem,
@@ -29,6 +39,17 @@ import {
   TradeCategory,
 } from '../types';
 import { compressImageFile } from '../utils/image';
+import {
+  SERVICE_RADIUS_OPTIONS,
+  findNearestAreaByPoint,
+  formatDistanceKm,
+  formatServiceRadiusLabel,
+  getCoordinatesForArea,
+  haversineDistanceKm,
+  requestCurrentLocation,
+  resolveJobLocation,
+  resolveTechnicianLocation,
+} from '../utils/location';
 import { formatThaiCurrency, formatThaiDate } from '../utils/storage';
 import { SmartImage } from './SmartImage';
 
@@ -104,7 +125,14 @@ export function TechnicianView({
   const [categories, setCategories] = useState<TradeCategory[]>(['network']);
   const [phone, setPhone] = useState('');
   const [lineId, setLineId] = useState('');
-  const [serviceArea, setServiceArea] = useState('');
+  const [baseZoneId, setBaseZoneId] = useState<'' | RegionZoneId>('');
+  const [baseProvince, setBaseProvince] = useState('');
+  const [baseDistrict, setBaseDistrict] = useState('');
+  const [extraProvinces, setExtraProvinces] = useState<string[]>([]);
+  const [serviceRadiusKm, setServiceRadiusKm] = useState<number>(30);
+  const [location, setLocation] = useState<GeoPoint | undefined>(undefined);
+  const [isLocating, setIsLocating] = useState(false);
+  const [locationError, setLocationError] = useState('');
   const [experienceYears, setExperienceYears] = useState(3);
   const [bio, setBio] = useState('');
   const [avatarUrl, setAvatarUrl] = useState('');
@@ -135,6 +163,9 @@ export function TechnicianView({
 
   // Job board state
   const [jobCategoryFilter, setJobCategoryFilter] = useState<'all' | TradeCategory>('all');
+  const [sortJobsByNearest, setSortJobsByNearest] = useState(false);
+  const [techJobOrigin, setTechJobOrigin] = useState<GeoPoint | null>(null);
+  const [isLocatingJobs, setIsLocatingJobs] = useState(false);
   const [applyingJob, setApplyingJob] = useState<JobPost | null>(null);
   const [applyMessage, setApplyMessage] = useState('');
   const [confirmWithdrawApp, setConfirmWithdrawApp] = useState<JobApplication | null>(null);
@@ -148,7 +179,13 @@ export function TechnicianView({
       setCategories(['network']);
       setPhone('');
       setLineId('');
-      setServiceArea('');
+      setBaseZoneId('');
+      setBaseProvince('');
+      setBaseDistrict('');
+      setExtraProvinces([]);
+      setServiceRadiusKm(30);
+      setLocation(undefined);
+      setLocationError('');
       setExperienceYears(2);
       setBio('');
       setAvatarUrl('');
@@ -164,7 +201,33 @@ export function TechnicianView({
     setCategories(activeProfile.categories);
     setPhone(activeProfile.phone);
     setLineId(activeProfile.lineId || '');
-    setServiceArea(activeProfile.serviceArea);
+
+    if (activeProfile.baseZoneId || activeProfile.baseProvince) {
+      const matchedZone =
+        (activeProfile.baseZoneId as RegionZoneId | undefined) ||
+        findZoneByProvince(activeProfile.baseProvince || '')?.id ||
+        '';
+      setBaseZoneId(matchedZone);
+      setBaseProvince(activeProfile.baseProvince || '');
+      setBaseDistrict(activeProfile.baseDistrict || '');
+      setExtraProvinces(
+        Array.isArray(activeProfile.serviceProvinces)
+          ? activeProfile.serviceProvinces.filter((p) => p !== activeProfile.baseProvince)
+          : []
+      );
+    } else {
+      const parsed = parseServiceAreaToStructured(activeProfile.serviceArea);
+      setBaseZoneId(parsed.zoneId);
+      setBaseProvince(parsed.province);
+      setBaseDistrict(parsed.district);
+      setExtraProvinces(parsed.extraProvinces);
+    }
+
+    setServiceRadiusKm(
+      typeof activeProfile.serviceRadiusKm === 'number' ? activeProfile.serviceRadiusKm : 30
+    );
+    setLocation(activeProfile.location);
+    setLocationError('');
     setExperienceYears(activeProfile.experienceYears);
     setBio(activeProfile.bio);
     setAvatarUrl(activeProfile.avatarUrl || '');
@@ -178,6 +241,37 @@ export function TechnicianView({
     setFormError('');
   }, [activeProfile, isCreatingNew]);
 
+  const activeZoneObj = useMemo(
+    () => REGION_ZONES.find((z) => z.id === baseZoneId) || null,
+    [baseZoneId]
+  );
+
+  const zoneProvinces = useMemo(
+    () => (activeZoneObj ? activeZoneObj.provinces : []),
+    [activeZoneObj]
+  );
+
+  const activeProvinceObj = useMemo(
+    () => zoneProvinces.find((p) => p.name === baseProvince) || null,
+    [zoneProvinces, baseProvince]
+  );
+
+  const availableDistricts = useMemo(
+    () => (activeProvinceObj ? activeProvinceObj.districts : []),
+    [activeProvinceObj]
+  );
+
+  const previewServiceArea = useMemo(
+    () =>
+      formatStructuredServiceArea({
+        baseProvince,
+        baseDistrict,
+        serviceRadiusKm,
+        extraProvinces,
+      }),
+    [baseProvince, baseDistrict, serviceRadiusKm, extraProvinces]
+  );
+
   const startCreateNew = () => {
     setIsCreatingNew(true);
     setName('');
@@ -186,7 +280,13 @@ export function TechnicianView({
     setCategories(['network']);
     setPhone('');
     setLineId('');
-    setServiceArea('');
+    setBaseZoneId('');
+    setBaseProvince('');
+    setBaseDistrict('');
+    setExtraProvinces([]);
+    setServiceRadiusKm(30);
+    setLocation(undefined);
+    setLocationError('');
     setExperienceYears(2);
     setBio('');
     setAvatarUrl('');
@@ -205,6 +305,53 @@ export function TechnicianView({
     setCategories((prev) =>
       prev.includes(catId) ? prev.filter((id) => id !== catId) : [...prev, catId]
     );
+  };
+
+  const toggleExtraProvince = (provinceName: string) => {
+    setExtraProvinces((prev) =>
+      prev.includes(provinceName)
+        ? prev.filter((p) => p !== provinceName)
+        : [...prev, provinceName]
+    );
+  };
+
+  const handleBaseZoneChange = (nextZoneId: '' | RegionZoneId) => {
+    setBaseZoneId(nextZoneId);
+    setBaseProvince('');
+    setBaseDistrict('');
+    setExtraProvinces([]);
+  };
+
+  const handleBaseProvinceChange = (nextProvince: string) => {
+    setBaseProvince(nextProvince);
+    setBaseDistrict('');
+    setExtraProvinces((prev) => prev.filter((p) => p !== nextProvince));
+  };
+
+  const handleDetectProfileLocation = async () => {
+    setLocationError('');
+    setIsLocating(true);
+    try {
+      const point = await requestCurrentLocation();
+      setLocation(point);
+      const nearestArea = findNearestAreaByPoint(point);
+      if (nearestArea) {
+        setBaseZoneId(nearestArea.zoneId);
+        setBaseProvince(nearestArea.province);
+        setBaseDistrict(nearestArea.district);
+        setExtraProvinces((prev) => prev.filter((p) => p !== nearestArea.province));
+      }
+      onNotify?.(
+        nearestArea
+          ? `ระบุพื้นที่ฐานใกล้ ${nearestArea.district ? `${nearestArea.district}, ` : ''}${nearestArea.province} แล้ว กรุณาตรวจสอบและกด "บันทึกโปรไฟล์"`
+          : `ดึงตำแหน่งใกล้${point.label ? ` ${point.label}` : 'คุณ'}เรียบร้อยแล้ว กรุณากด "บันทึกโปรไฟล์" เพื่อบันทึก`,
+        'info'
+      );
+    } catch (err) {
+      setLocationError(err instanceof Error ? err.message : 'ไม่สามารถระบุตำแหน่งได้');
+    } finally {
+      setIsLocating(false);
+    }
   };
 
   const handleAvatarFileChange = async (e: ChangeEvent<HTMLInputElement>) => {
@@ -326,14 +473,34 @@ export function TechnicianView({
 
   const handleSaveProfile = async (e: FormEvent) => {
     e.preventDefault();
-    if (!name.trim() || !phone.trim() || !serviceArea.trim()) {
-      setFormError('กรุณากรอกชื่อช่าง/ทีมช่าง เบอร์ติดต่อ และพื้นที่ให้บริการให้ครบถ้วน');
+    if (!name.trim() || !phone.trim()) {
+      setFormError('กรุณากรอกชื่อช่าง/ทีมช่าง และเบอร์ติดต่อให้ครบถ้วน');
+      return;
+    }
+    if (!baseZoneId || !baseProvince) {
+      setFormError('กรุณาเลือกภาค/โซน และจังหวัดหลักที่เป็นจุดประจำการของคุณ');
+      return;
+    }
+    if (serviceRadiusKm !== 0 && availableDistricts.length > 0 && !baseDistrict) {
+      setFormError('กรุณาเลือกเขต/อำเภอหลัก เพื่อใช้อ้างอิงตำแหน่งและรัศมีรับงานให้แม่นยำ');
       return;
     }
     if (categories.length === 0) {
       setFormError('กรุณาเลือกหมวดหมู่ที่รับงานอย่างน้อย 1 สายงาน');
       return;
     }
+
+    const canonicalServiceArea = formatStructuredServiceArea({
+      baseProvince,
+      baseDistrict,
+      serviceRadiusKm,
+      extraProvinces,
+    });
+    const normalizedExtraProvinces = Array.from(
+      new Set(extraProvinces.filter((p) => p && p !== baseProvince))
+    );
+    const resolvedBaseLocation =
+      location || getCoordinatesForArea(baseProvince, baseDistrict) || undefined;
 
     const normalizedTeamSize = type === 'team' ? Math.min(10, Math.max(2, Number(teamSize) || 2)) : 1;
     setFormError('');
@@ -349,7 +516,13 @@ export function TechnicianView({
           categories,
           phone: phone.trim(),
           lineId: lineId.trim(),
-          serviceArea: serviceArea.trim(),
+          serviceArea: canonicalServiceArea,
+          baseZoneId,
+          baseProvince,
+          baseDistrict,
+          serviceProvinces: normalizedExtraProvinces,
+          serviceRadiusKm,
+          ...(resolvedBaseLocation ? { location: resolvedBaseLocation } : {}),
           experienceYears: Math.max(0, Number(experienceYears) || 0),
           bio: bio.trim() || 'พร้อมให้บริการและเข้าสำรวจหน้างานตามนัดหมาย',
           avatarUrl: avatarUrl || '',
@@ -367,7 +540,13 @@ export function TechnicianView({
           categories,
           phone: phone.trim(),
           lineId: lineId.trim(),
-          serviceArea: serviceArea.trim(),
+          serviceArea: canonicalServiceArea,
+          baseZoneId,
+          baseProvince,
+          baseDistrict,
+          serviceProvinces: normalizedExtraProvinces,
+          serviceRadiusKm,
+          location: resolvedBaseLocation,
           experienceYears: Math.max(0, Number(experienceYears) || 0),
           bio: bio.trim(),
           avatarUrl: avatarUrl || '',
@@ -389,13 +568,67 @@ export function TechnicianView({
     }
   };
 
+  const activeJobOrigin = useMemo(() => {
+    if (techJobOrigin) return { point: techJobOrigin, isApproximate: false };
+    if (activeProfile) return resolveTechnicianLocation(activeProfile);
+    return null;
+  }, [techJobOrigin, activeProfile]);
+
   const filteredJobs = useMemo(() => {
-    return jobs.filter((job) => {
-      if (job.status !== 'open') return false;
-      if (jobCategoryFilter !== 'all' && job.category !== jobCategoryFilter) return false;
-      return true;
-    });
-  }, [jobs, jobCategoryFilter]);
+    const items = jobs
+      .filter((job) => {
+        if (job.status !== 'open') return false;
+        if (jobCategoryFilter !== 'all' && job.category !== jobCategoryFilter) return false;
+        return true;
+      })
+      .map((job) => {
+        if (!activeJobOrigin) {
+          return { job, distanceKm: null as number | null, isApprox: false };
+        }
+        const jobLoc = resolveJobLocation(job);
+        if (!jobLoc) {
+          return { job, distanceKm: null as number | null, isApprox: false };
+        }
+        return {
+          job,
+          distanceKm: haversineDistanceKm(activeJobOrigin.point, jobLoc.point),
+          isApprox: activeJobOrigin.isApproximate || jobLoc.isApproximate,
+        };
+      });
+
+    if (sortJobsByNearest && activeJobOrigin) {
+      items.sort((a, b) => {
+        if (a.distanceKm === null && b.distanceKm === null) return 0;
+        if (a.distanceKm === null) return 1;
+        if (b.distanceKm === null) return -1;
+        return a.distanceKm - b.distanceKm;
+      });
+    }
+
+    return items;
+  }, [jobs, jobCategoryFilter, activeJobOrigin, sortJobsByNearest]);
+
+  const handleToggleSortJobsByNearest = async () => {
+    if (sortJobsByNearest) {
+      setSortJobsByNearest(false);
+      return;
+    }
+    if (activeJobOrigin) {
+      setSortJobsByNearest(true);
+      return;
+    }
+    setIsLocatingJobs(true);
+    try {
+      const point = await requestCurrentLocation();
+      setTechJobOrigin(point);
+      setSortJobsByNearest(true);
+      onNotify?.(`เรียงลำดับงานที่ใกล้${point.label ? ` ${point.label}` : 'ตำแหน่งของคุณ'}ก่อนแล้ว`, 'info');
+    } catch (err) {
+      onNotify?.(err instanceof Error ? err.message : 'ไม่สามารถระบุตำแหน่งได้', 'warning');
+    } finally {
+      setIsLocatingJobs(false);
+    }
+  };
 
   const appliedJobIds = useMemo(() => {
     if (!activeProfile) return new Set<string>();
@@ -761,7 +994,7 @@ export function TechnicianView({
 
             {/* General Info */}
             <div className="mt-6 grid grid-cols-1 gap-4 sm:grid-cols-12">
-              <div className="sm:col-span-6">
+              <div className="sm:col-span-9">
                 <label htmlFor="tech-name" className="block text-sm font-semibold text-gray-800">
                   ชื่อช่าง / ชื่อทีมช่าง <span className="text-red-600">*</span>
                 </label>
@@ -775,21 +1008,7 @@ export function TechnicianView({
                 />
               </div>
 
-              <div className="sm:col-span-4">
-                <label htmlFor="tech-area" className="block text-sm font-semibold text-gray-800">
-                  พื้นที่ให้บริการ <span className="text-red-600">*</span>
-                </label>
-                <input
-                  id="tech-area"
-                  type="text"
-                  value={serviceArea}
-                  onChange={(e) => setServiceArea(e.target.value)}
-                  placeholder="เช่น กรุงเทพมหานคร, นนทบุรี"
-                  className="mt-1.5 w-full rounded-xl border border-gray-300 px-3.5 py-2.5 text-sm text-gray-900 focus:border-sky-600 focus:outline-none"
-                />
-              </div>
-
-              <div className="sm:col-span-2">
+              <div className="sm:col-span-3">
                 <label htmlFor="tech-exp" className="block text-sm font-semibold text-gray-800">
                   ประสบการณ์ (ปี)
                 </label>
@@ -802,6 +1021,204 @@ export function TechnicianView({
                   onChange={(e) => setExperienceYears(Number(e.target.value))}
                   className="mt-1.5 w-full rounded-xl border border-gray-300 px-3.5 py-2.5 text-sm text-gray-900 tabular-nums focus:border-sky-600 focus:outline-none"
                 />
+              </div>
+            </div>
+
+            {/* Fixed Structured Service Area, Base Coordinates & Service Radius */}
+            <div className="mt-5 space-y-4 rounded-xl border border-sky-100 bg-sky-50/50 p-4 sm:p-5">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2">
+                    <MapPin className="h-4 w-4 shrink-0 text-[#1E3A8A]" />
+                    <p className="text-sm font-semibold text-slate-900">
+                      พื้นที่ฐานที่ตั้ง & รัศมีให้บริการ <span className="text-red-600">*</span>
+                    </p>
+                  </div>
+                  <p className="mt-1 text-xs leading-relaxed text-gray-600">
+                    เลือกพื้นที่ตามรายการมาตรฐานเพื่อใช้อ้างอิงกับตำแหน่งลูกค้าและคำนวณรัศมีรับงานอย่างแม่นยำ (ระบบจะปัดเศษพิกัด GPS ~100 เมตรเพื่อความเป็นส่วนตัว)
+                  </p>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={handleDetectProfileLocation}
+                  disabled={isLocating}
+                  className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-[#1E3A8A] px-3.5 py-2 text-xs font-semibold text-white transition-colors hover:bg-blue-800 disabled:opacity-60"
+                >
+                  <LocateFixed className="h-3.5 w-3.5" />
+                  {isLocating
+                    ? 'กำลังค้นหาตำแหน่ง...'
+                    : location
+                    ? 'อัปเดตพื้นที่จาก GPS'
+                    : 'ดึงพื้นที่จาก GPS'}
+                </button>
+              </div>
+
+              {/* 3-Level Fixed Dropdowns */}
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                <div>
+                  <label
+                    htmlFor="tech-zone"
+                    className="mb-1 block text-xs font-semibold text-gray-700"
+                  >
+                    1. ภาค / โซน <span className="text-red-600">*</span>
+                  </label>
+                  <select
+                    id="tech-zone"
+                    value={baseZoneId}
+                    onChange={(e) => handleBaseZoneChange(e.target.value as '' | RegionZoneId)}
+                    className="w-full rounded-xl border border-gray-300 bg-white px-3 py-2.5 text-sm text-gray-900 focus:border-sky-600 focus:outline-none"
+                  >
+                    <option value="">-- เลือกภาค / โซน --</option>
+                    {REGION_ZONES.map((zone) => (
+                      <option key={zone.id} value={zone.id}>
+                        {zone.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label
+                    htmlFor="tech-province"
+                    className="mb-1 block text-xs font-semibold text-gray-700"
+                  >
+                    2. จังหวัดหลัก (จุดประจำการ) <span className="text-red-600">*</span>
+                  </label>
+                  <select
+                    id="tech-province"
+                    value={baseProvince}
+                    onChange={(e) => handleBaseProvinceChange(e.target.value)}
+                    disabled={!baseZoneId}
+                    className="w-full rounded-xl border border-gray-300 bg-white px-3 py-2.5 text-sm text-gray-900 focus:border-sky-600 focus:outline-none disabled:cursor-not-allowed disabled:bg-gray-100 disabled:text-gray-400"
+                  >
+                    <option value="">
+                      {baseZoneId ? '-- เลือกจังหวัดหลัก --' : 'กรุณาเลือกภาค/โซนก่อน'}
+                    </option>
+                    {zoneProvinces.map((prov) => (
+                      <option key={prov.name} value={prov.name}>
+                        {prov.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label
+                    htmlFor="tech-district"
+                    className="mb-1 block text-xs font-semibold text-gray-700"
+                  >
+                    3. เขต / อำเภอหลัก{' '}
+                    {serviceRadiusKm !== 0 && <span className="text-red-600">*</span>}
+                  </label>
+                  <select
+                    id="tech-district"
+                    value={baseDistrict}
+                    onChange={(e) => setBaseDistrict(e.target.value)}
+                    disabled={!baseProvince}
+                    className="w-full rounded-xl border border-gray-300 bg-white px-3 py-2.5 text-sm text-gray-900 focus:border-sky-600 focus:outline-none disabled:cursor-not-allowed disabled:bg-gray-100 disabled:text-gray-400"
+                  >
+                    <option value="">
+                      {baseProvince ? '-- เลือกเขต / อำเภอ --' : 'กรุณาเลือกจังหวัดก่อน'}
+                    </option>
+                    {availableDistricts.map((dist) => (
+                      <option key={dist} value={dist}>
+                        {dist}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              {/* Optional additional provinces in the same zone */}
+              {activeZoneObj && baseProvince && activeZoneObj.provinces.length > 1 && (
+                <div>
+                  <p className="mb-1.5 text-xs font-semibold text-gray-700">
+                    จังหวัดเพิ่มเติมในโซนเดียวกันที่รับงาน (ไม่บังคับ)
+                  </p>
+                  <div className="flex flex-wrap gap-2">
+                    {activeZoneObj.provinces
+                      .filter((p) => p.name !== baseProvince)
+                      .map((p) => {
+                        const checked = extraProvinces.includes(p.name);
+                        return (
+                          <button
+                            key={p.name}
+                            type="button"
+                            onClick={() => toggleExtraProvince(p.name)}
+                            className={`rounded-lg border px-2.5 py-1 text-xs font-medium transition-colors ${
+                              checked
+                                ? 'border-sky-600 bg-sky-600 text-white'
+                                : 'border-gray-300 bg-white text-gray-700 hover:bg-gray-50'
+                            }`}
+                          >
+                            {checked ? `✓ ${p.name}` : `+ ${p.name}`}
+                          </button>
+                        );
+                      })}
+                  </div>
+                </div>
+              )}
+
+              {/* Radius & Canonical Preview */}
+              <div className="grid grid-cols-1 items-end gap-3 border-t border-sky-200/70 pt-3.5 sm:grid-cols-12">
+                <div className="sm:col-span-7">
+                  <p className="text-xs font-medium text-gray-600">การแสดงผลและพิกัดอ้างอิง:</p>
+                  <p className="mt-1 text-sm font-semibold text-slate-900">
+                    {previewServiceArea || 'กรุณาเลือกภาค จังหวัด และเขต/อำเภอ'}
+                    {baseProvince && (
+                      <span className="ml-2 text-xs font-medium text-sky-800">
+                        · {formatServiceRadiusLabel(serviceRadiusKm)}
+                      </span>
+                    )}
+                  </p>
+                  {location && (
+                    <div className="mt-1.5 flex flex-wrap items-center gap-2 text-xs">
+                      <span className="inline-flex items-center gap-1 font-medium text-emerald-700">
+                        <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
+                        บันทึกพิกัด GPS อ้างอิงแล้ว{' '}
+                        <span className="tabular-nums text-gray-500">
+                          ({location.lat.toFixed(3)}, {location.lng.toFixed(3)})
+                        </span>
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setLocation(undefined);
+                          setLocationError('');
+                        }}
+                        className="text-xs font-medium text-gray-500 hover:text-red-600"
+                      >
+                        ล้างพิกัด GPS
+                      </button>
+                    </div>
+                  )}
+
+                  {locationError && (
+                    <p className="mt-1.5 text-xs font-medium text-red-600">{locationError}</p>
+                  )}
+                </div>
+
+                <div className="sm:col-span-5">
+                  <label
+                    htmlFor="tech-radius"
+                    className="block text-xs font-semibold text-gray-700"
+                  >
+                    รัศมีที่รับงานจากจุดประจำการ
+                  </label>
+                  <select
+                    id="tech-radius"
+                    value={serviceRadiusKm}
+                    onChange={(e) => setServiceRadiusKm(Number(e.target.value))}
+                    className="mt-1.5 w-full rounded-xl border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 focus:border-sky-600 focus:outline-none"
+                  >
+                    {SERVICE_RADIUS_OPTIONS.map((opt) => (
+                      <option key={opt.value} value={opt.value}>
+                        {opt.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
               </div>
             </div>
 
@@ -1184,9 +1601,28 @@ export function TechnicianView({
                 </button>
               ))}
             </div>
-            <p className="shrink-0 text-sm text-gray-600 tabular-nums">
-              เปิดรับสมัคร {filteredJobs.length} งาน
-            </p>
+            <div className="flex shrink-0 flex-wrap items-center gap-2.5">
+              <button
+                type="button"
+                onClick={handleToggleSortJobsByNearest}
+                disabled={isLocatingJobs}
+                className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
+                  sortJobsByNearest
+                    ? 'bg-emerald-600 text-white hover:bg-emerald-700'
+                    : 'border border-sky-300 bg-sky-50 text-sky-800 hover:bg-sky-100'
+                }`}
+              >
+                <LocateFixed className="h-3.5 w-3.5 shrink-0" />
+                {isLocatingJobs
+                  ? 'กำลังหาพิกัด...'
+                  : sortJobsByNearest
+                  ? 'เรียงใกล้ฉันอยู่'
+                  : 'เรียงตามงานใกล้ฉัน'}
+              </button>
+              <p className="shrink-0 text-sm text-gray-600 tabular-nums">
+                เปิดรับสมัคร {filteredJobs.length} งาน
+              </p>
+            </div>
           </div>
 
           {filteredJobs.length === 0 ? (
@@ -1197,7 +1633,7 @@ export function TechnicianView({
             </div>
           ) : (
             <div className="space-y-4">
-              {filteredJobs.map((job) => {
+              {filteredJobs.map(({ job, distanceKm, isApprox }) => {
                 const alreadyApplied = appliedJobIds.has(job.id);
                 const appCount = applications.filter((a) => a.jobId === job.id).length;
 
@@ -1214,6 +1650,15 @@ export function TechnicianView({
                           </span>
                           <span aria-hidden="true">·</span>
                           <span>จังหวัด {job.province}</span>
+                          {distanceKm !== null && (
+                            <>
+                              <span aria-hidden="true">·</span>
+                              <span className="inline-flex items-center gap-1 font-semibold text-emerald-700 tabular-nums">
+                                <MapPin className="h-3 w-3" />
+                                ห่าง {formatDistanceKm(distanceKm, isApprox)}
+                              </span>
+                            </>
+                          )}
                           <span aria-hidden="true">·</span>
                           <span>
                             {job.preferredType === 'team'

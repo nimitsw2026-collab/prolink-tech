@@ -436,3 +436,167 @@ export function matchesServiceArea(
 
   return zone.provinces.some((p) => area.includes(p.name.toLowerCase()));
 }
+
+export function findZoneByProvince(provinceName: string): RegionZoneMeta | undefined {
+  if (!provinceName) return undefined;
+  return REGION_ZONES.find((zone) => zone.provinces.some((p) => p.name === provinceName));
+}
+
+export function getAllProvincesFlat(): Array<{ zoneId: RegionZoneId; name: string; districts: string[] }> {
+  const list: Array<{ zoneId: RegionZoneId; name: string; districts: string[] }> = [];
+  for (const zone of REGION_ZONES) {
+    for (const prov of zone.provinces) {
+      list.push({ zoneId: zone.id, name: prov.name, districts: prov.districts });
+    }
+  }
+  return list;
+}
+
+/**
+ * Parses a legacy free-text serviceArea string into fixed cascading dropdown values
+ * so existing technician profiles pre-fill smoothly when edited.
+ */
+export function parseServiceAreaToStructured(serviceArea: string): {
+  zoneId: '' | RegionZoneId;
+  province: string;
+  district: string;
+  extraProvinces: string[];
+} {
+  const raw = (serviceArea || '').trim();
+  const normalized = raw.toLowerCase();
+  if (!raw) {
+    return { zoneId: '', province: '', district: '', extraProvinces: [] };
+  }
+
+  const matchedProvinces: Array<{ zoneId: RegionZoneId; name: string; districts: string[] }> = [];
+  const allProvs = getAllProvincesFlat();
+
+  for (const prov of allProvs) {
+    if (normalized.includes(prov.name.toLowerCase())) {
+      matchedProvinces.push(prov);
+    } else if (
+      prov.name === 'กรุงเทพมหานคร' &&
+      (normalized.includes('กรุงเทพ') || normalized.includes('กทม'))
+    ) {
+      matchedProvinces.push(prov);
+    }
+  }
+
+  let matchedDistrict = '';
+  let primaryProv = matchedProvinces[0] || null;
+
+  // Try matching a specific district across matched provinces (or all provinces)
+  const searchPool = matchedProvinces.length > 0 ? matchedProvinces : allProvs;
+  for (const prov of searchPool) {
+    const foundDist = prov.districts.find((d) => {
+      const core = d.replace(/^(เขต|อ\.)/, '').trim().toLowerCase();
+      return core.length >= 2 && normalized.includes(core);
+    });
+    if (foundDist) {
+      matchedDistrict = foundDist;
+      primaryProv = prov;
+      break;
+    }
+  }
+
+  if (!primaryProv) {
+    return { zoneId: '', province: '', district: '', extraProvinces: [] };
+  }
+
+  const extraProvinces = matchedProvinces
+    .map((p) => p.name)
+    .filter((name) => name !== primaryProv.name);
+
+  return {
+    zoneId: primaryProv.zoneId,
+    province: primaryProv.name,
+    district: matchedDistrict,
+    extraProvinces: Array.from(new Set(extraProvinces)),
+  };
+}
+
+/**
+ * Formats structured service area selections into a canonical display string.
+ */
+export function formatStructuredServiceArea(params: {
+  baseProvince: string;
+  baseDistrict: string;
+  serviceRadiusKm: number;
+  extraProvinces?: string[];
+}): string {
+  const { baseProvince, baseDistrict, serviceRadiusKm, extraProvinces = [] } = params;
+  const cleanedExtras = Array.from(
+    new Set(extraProvinces.map((p) => p.trim()).filter((p) => p && p !== baseProvince))
+  );
+
+  const basePart = [baseDistrict.trim(), baseProvince.trim()].filter(Boolean).join(', ');
+
+  if (serviceRadiusKm === 0) {
+    return basePart ? `${basePart} (รับงานทั่วประเทศ)` : 'ทั่วประเทศ';
+  }
+  if (!basePart) {
+    return cleanedExtras.join(', ');
+  }
+  if (cleanedExtras.length === 0) {
+    return basePart;
+  }
+  return `${basePart} และ ${cleanedExtras.join(', ')}`;
+}
+
+/**
+ * Matches a technician against the customer's cascading region/province/district filter.
+ * Prefers fixed structured fields (baseZoneId, baseProvince, baseDistrict, serviceProvinces),
+ * falling back to legacy free-text serviceArea matching for older records.
+ */
+export function matchesTechnicianArea(
+  tech: {
+    serviceArea: string;
+    serviceRadiusKm?: number;
+    baseZoneId?: string;
+    baseProvince?: string;
+    baseDistrict?: string;
+    serviceProvinces?: string[];
+  },
+  zoneId: RegionZoneId | '',
+  provinceName: string,
+  districtName: string
+): boolean {
+  if (!zoneId) return true;
+
+  // Nationwide coverage matches every area filter
+  if (tech.serviceRadiusKm === 0 || tech.serviceArea.toLowerCase().includes('ทั่วประเทศ')) {
+    return true;
+  }
+
+  const hasStructuredBase = Boolean(tech.baseZoneId || tech.baseProvince);
+  if (!hasStructuredBase) {
+    return matchesServiceArea(tech.serviceArea, zoneId, provinceName, districtName);
+  }
+
+  const coveredProvinces = new Set<string>([
+    ...(tech.baseProvince ? [tech.baseProvince] : []),
+    ...(Array.isArray(tech.serviceProvinces) ? tech.serviceProvinces : []),
+  ]);
+
+  if (districtName) {
+    if (tech.baseDistrict && tech.baseDistrict === districtName && tech.baseProvince === provinceName) {
+      return true;
+    }
+    // Technicians covering the same province (without restricting to a different district) also match
+    if (provinceName && coveredProvinces.has(provinceName)) {
+      return true;
+    }
+    return false;
+  }
+
+  if (provinceName) {
+    return coveredProvinces.has(provinceName);
+  }
+
+  // Only zone selected
+  if (tech.baseZoneId === zoneId) return true;
+  const zone = REGION_ZONES.find((z) => z.id === zoneId);
+  if (!zone) return true;
+  return zone.provinces.some((p) => coveredProvinces.has(p.name));
+}
+

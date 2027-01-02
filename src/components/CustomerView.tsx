@@ -7,6 +7,7 @@ import {
   Flame,
   Hammer,
   Layers,
+  LocateFixed,
   Lock,
   MapPin,
   Paintbrush,
@@ -21,6 +22,7 @@ import {
   Unlock,
   User,
   Users,
+  X,
 } from 'lucide-react';
 import {
   MAIN_CATEGORIES,
@@ -29,15 +31,24 @@ import {
   RegionZoneId,
   getMainCategoryForTrade,
   getQuotaForArea,
-  matchesServiceArea,
+  matchesTechnicianArea,
 } from '../data/filterData';
 import { CATEGORIES, CATEGORY_MAP, IMAGE_ASSETS, UPCOMING_CATEGORIES } from '../data/seed';
 import {
+  GeoPoint,
   JobApplication,
   JobPost,
   TechnicianProfile,
   TradeCategory,
 } from '../types';
+import {
+  CUSTOMER_RADIUS_FILTER_OPTIONS,
+  coversNationwide,
+  formatDistanceKm,
+  haversineDistanceKm,
+  requestCurrentLocation,
+  resolveTechnicianLocation,
+} from '../utils/location';
 import { formatThaiCurrency, formatThaiDate } from '../utils/storage';
 import { SmartImage } from './SmartImage';
 
@@ -48,6 +59,8 @@ interface CustomerViewProps {
   selectedCategory: 'all' | TradeCategory;
   currentUserUid?: string;
   isAdmin?: boolean;
+  customerLocation?: GeoPoint | null;
+  onChangeCustomerLocation?: (loc: GeoPoint | null) => void;
   onSelectCategory: (cat: 'all' | TradeCategory) => void;
   onOpenPostJob: () => void;
   onViewTechnician: (tech: TechnicianProfile) => void;
@@ -65,6 +78,8 @@ export function CustomerView({
   selectedCategory,
   currentUserUid,
   isAdmin = false,
+  customerLocation = null,
+  onChangeCustomerLocation,
   onSelectCategory,
   onOpenPostJob,
   onViewTechnician,
@@ -80,6 +95,10 @@ export function CustomerView({
   const [selectedZone, setSelectedZone] = useState<'' | RegionZoneId>('');
   const [selectedProvince, setSelectedProvince] = useState('');
   const [selectedDistrict, setSelectedDistrict] = useState('');
+  const [isLocating, setIsLocating] = useState(false);
+  const [nearbyError, setNearbyError] = useState('');
+  const [maxDistanceFilterKm, setMaxDistanceFilterKm] = useState<number>(0);
+  const [onlyWithinTechRadius, setOnlyWithinTechRadius] = useState(false);
   const [confirmDeleteJob, setConfirmDeleteJob] = useState<JobPost | null>(null);
 
   // Sync parent main category when a sub-category is chosen from outside (e.g. Footer)
@@ -131,7 +150,8 @@ export function CustomerView({
       selectedCategory !== 'all' ||
       selectedZone ||
       selectedProvince ||
-      selectedDistrict
+      selectedDistrict ||
+      customerLocation
   );
 
   const approvedTechnicians = useMemo(
@@ -142,7 +162,28 @@ export function CustomerView({
   const filteredTechnicians = useMemo(() => {
     const q = appliedQuery.trim().toLowerCase();
     return approvedTechnicians
-      .filter((tech) => {
+      .map((tech) => {
+        const techLoc = customerLocation ? resolveTechnicianLocation(tech) : null;
+        const distanceKm =
+          customerLocation && techLoc ? haversineDistanceKm(customerLocation, techLoc.point) : null;
+        const isNationwide = coversNationwide(tech);
+        const isWithinServiceRadius =
+          distanceKm === null
+            ? true
+            : isNationwide ||
+              (typeof tech.serviceRadiusKm === 'number' && tech.serviceRadiusKm > 0
+                ? distanceKm <= tech.serviceRadiusKm
+                : distanceKm <= 50);
+
+        return {
+          tech,
+          distanceKm,
+          isDistanceApprox: techLoc?.isApproximate ?? false,
+          isNationwide,
+          isWithinServiceRadius,
+        };
+      })
+      .filter(({ tech, distanceKm, isNationwide, isWithinServiceRadius }) => {
         if (selectedCategory !== 'all') {
           if (!tech.categories.includes(selectedCategory)) return false;
         } else if (activeMainGroup) {
@@ -153,21 +194,55 @@ export function CustomerView({
         }
 
         if (selectedZone) {
-          if (!matchesServiceArea(tech.serviceArea, selectedZone, selectedProvince, selectedDistrict)) {
+          if (!matchesTechnicianArea(tech, selectedZone, selectedProvince, selectedDistrict)) {
+            return false;
+          }
+        }
+
+        if (customerLocation) {
+          if (maxDistanceFilterKm > 0 && !isNationwide) {
+            if (distanceKm === null || distanceKm > maxDistanceFilterKm) {
+              return false;
+            }
+          }
+          if (onlyWithinTechRadius && !isWithinServiceRadius) {
             return false;
           }
         }
 
         if (q) {
           const categoryNames = tech.categories.map((c) => CATEGORY_MAP[c].label).join(' ');
-          const portfolioText = tech.portfolio.map((p) => `${p.title} ${p.description}`).join(' ');
+          const portfolioText = (tech.portfolio || [])
+            .map((p) => `${p.title} ${p.description}`)
+            .join(' ');
           const haystack =
             `${tech.name} ${tech.serviceArea} ${tech.bio} ${categoryNames} ${portfolioText}`.toLowerCase();
           return haystack.includes(q);
         }
         return true;
       })
-      .sort((a, b) => Number(b.featured) - Number(a.featured));
+      .sort((a, b) => {
+        if (selectedDistrict) {
+          const aExact = a.tech.baseDistrict === selectedDistrict && a.tech.baseProvince === selectedProvince;
+          const bExact = b.tech.baseDistrict === selectedDistrict && b.tech.baseProvince === selectedProvince;
+          if (aExact !== bExact) return aExact ? -1 : 1;
+        }
+        if (customerLocation) {
+          // 1. Prioritize technicians within their stated service radius (or nationwide)
+          if (a.isWithinServiceRadius !== b.isWithinServiceRadius) {
+            return a.isWithinServiceRadius ? -1 : 1;
+          }
+          // 2. Sort by nearest distance
+          if (a.distanceKm !== null && b.distanceKm !== null) {
+            const diff = a.distanceKm - b.distanceKm;
+            if (Math.abs(diff) > 1.5) return diff;
+          } else if (a.distanceKm !== null || b.distanceKm !== null) {
+            return a.distanceKm !== null ? -1 : 1;
+          }
+        }
+        // Tie-breaker: featured profiles first
+        return Number(b.tech.featured) - Number(a.tech.featured);
+      });
   }, [
     approvedTechnicians,
     selectedCategory,
@@ -176,6 +251,9 @@ export function CustomerView({
     selectedProvince,
     selectedDistrict,
     appliedQuery,
+    customerLocation,
+    maxDistanceFilterKm,
+    onlyWithinTechRadius,
   ]);
 
   const openJobs = useMemo(
@@ -222,6 +300,30 @@ export function CustomerView({
     setAppliedQuery(searchInput);
   };
 
+  const handleFindNearby = async () => {
+    setNearbyError('');
+    setIsLocating(true);
+    try {
+      const point = await requestCurrentLocation();
+      onChangeCustomerLocation?.(point);
+      window.setTimeout(() => {
+        const el = document.getElementById('technician-directory');
+        if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }, 80);
+    } catch (err) {
+      setNearbyError(err instanceof Error ? err.message : 'ไม่สามารถระบุตำแหน่งได้');
+    } finally {
+      setIsLocating(false);
+    }
+  };
+
+  const handleClearNearby = () => {
+    onChangeCustomerLocation?.(null);
+    setMaxDistanceFilterKm(0);
+    setOnlyWithinTechRadius(false);
+    setNearbyError('');
+  };
+
   const handleResetFilters = () => {
     setSearchInput('');
     setAppliedQuery('');
@@ -230,6 +332,7 @@ export function CustomerView({
     setSelectedZone('');
     setSelectedProvince('');
     setSelectedDistrict('');
+    handleClearNearby();
   };
 
   return (
@@ -275,23 +378,100 @@ export function CustomerView({
       {/* Cascading Search & Area Quota Filter Panel */}
       <section className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
         <div className="-mt-6 rounded-2xl border border-gray-200/80 bg-white p-4 shadow-md shadow-slate-900/5 sm:p-6">
-          {/* Top Header & Clear Filters */}
-          <div className="flex items-center justify-between gap-3 border-b border-gray-100 pb-3.5">
+          {/* Top Header, Nearby Button & Clear Filters */}
+          <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-gray-100 pb-3.5">
             <p className="text-sm font-bold text-slate-900">ค้นหาช่างและตรวจสอบโควตาพื้นที่</p>
-            <button
-              type="button"
-              onClick={handleResetFilters}
-              disabled={!hasActiveFilters}
-              className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 py-1 text-xs font-medium transition-colors ${
-                hasActiveFilters
-                  ? 'text-sky-700 hover:bg-sky-50 hover:text-sky-800'
-                  : 'cursor-default text-gray-400'
-              }`}
-            >
-              <RotateCcw className="h-3.5 w-3.5 shrink-0" />
-              ล้างตัวกรอง
-            </button>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={handleFindNearby}
+                disabled={isLocating}
+                className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
+                  customerLocation
+                    ? 'bg-emerald-600 text-white hover:bg-emerald-700'
+                    : 'bg-sky-50 text-[#1E3A8A] ring-1 ring-sky-200 hover:bg-sky-100'
+                } disabled:opacity-60`}
+              >
+                <LocateFixed className="h-3.5 w-3.5 shrink-0" />
+                {isLocating
+                  ? 'กำลังหาพิกัด...'
+                  : customerLocation
+                  ? 'อัปเดตตำแหน่งใกล้ฉัน'
+                  : 'หาช่างใกล้ฉัน'}
+              </button>
+              <button
+                type="button"
+                onClick={handleResetFilters}
+                disabled={!hasActiveFilters}
+                className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 py-1.5 text-xs font-medium transition-colors ${
+                  hasActiveFilters
+                    ? 'text-sky-700 hover:bg-sky-50 hover:text-sky-800'
+                    : 'cursor-default text-gray-400'
+                }`}
+              >
+                <RotateCcw className="h-3.5 w-3.5 shrink-0" />
+                ล้างตัวกรอง
+              </button>
+            </div>
           </div>
+
+          {/* Active Nearby Location Control Strip */}
+          {nearbyError && (
+            <div className="mt-3 flex items-start justify-between gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-900">
+              <span>{nearbyError}</span>
+              <button
+                type="button"
+                onClick={() => setNearbyError('')}
+                aria-label="ปิดข้อความแจ้งเตือนตำแหน่ง"
+                className="shrink-0 text-amber-700 hover:text-amber-950"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          )}
+
+          {customerLocation && (
+            <div className="mt-3 flex flex-col gap-2.5 rounded-xl border border-emerald-200 bg-emerald-50/70 px-3.5 py-2.5 text-xs text-emerald-950 sm:flex-row sm:items-center sm:justify-between">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="inline-flex items-center gap-1.5 font-semibold text-emerald-800">
+                  <MapPin className="h-3.5 w-3.5 shrink-0" />
+                  กำลังแนะนำช่างใกล้คุณ
+                  {customerLocation.label ? ` (${customerLocation.label})` : ''}
+                </span>
+                <label className="inline-flex cursor-pointer items-center gap-1.5 text-gray-700">
+                  <input
+                    type="checkbox"
+                    checked={onlyWithinTechRadius}
+                    onChange={(e) => setOnlyWithinTechRadius(e.target.checked)}
+                    className="h-3.5 w-3.5 rounded border-gray-300 text-emerald-600 focus:ring-emerald-500"
+                  />
+                  <span>เฉพาะช่างที่อยู่ในรัศมีรับงาน</span>
+                </label>
+              </div>
+              <div className="flex items-center gap-2">
+                <select
+                  aria-label="กรองระยะทางสูงสุด"
+                  value={maxDistanceFilterKm}
+                  onChange={(e) => setMaxDistanceFilterKm(Number(e.target.value))}
+                  className="rounded-lg border border-emerald-200 bg-white px-2.5 py-1 text-xs font-medium text-gray-800 focus:border-emerald-600 focus:outline-none"
+                >
+                  {CUSTOMER_RADIUS_FILTER_OPTIONS.map((opt) => (
+                    <option key={opt.value} value={opt.value}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
+                <button
+                  type="button"
+                  onClick={handleClearNearby}
+                  className="inline-flex items-center gap-1 whitespace-nowrap rounded-lg border border-emerald-200 bg-white px-2.5 py-1 text-xs font-medium text-gray-600 hover:bg-gray-50"
+                >
+                  <X className="h-3 w-3" />
+                  ปิด GPS
+                </button>
+              </div>
+            </div>
+          )}
 
           <form onSubmit={handleSearch} className="mt-4 space-y-4">
             {/* Level 1 & 2: Main Category Pill Tabs + Dynamic Sub-category Chips */}
@@ -497,9 +677,13 @@ export function CustomerView({
       >
         <div className="flex flex-col gap-2 border-b border-gray-200 pb-4 sm:flex-row sm:items-end sm:justify-between">
           <div>
-            <h2 className="text-2xl font-bold text-slate-900">ช่างและทีมช่างแนะนำ</h2>
+            <h2 className="text-2xl font-bold text-slate-900">
+              {customerLocation ? 'ช่างและทีมช่างใกล้คุณ' : 'ช่างและทีมช่างแนะนำ'}
+            </h2>
             <p className="mt-1 text-sm text-gray-600">
-              แสดงผลเฉพาะโปรไฟล์ที่ผ่านการอนุมัติแล้ว เรียงลำดับโปรไฟล์แนะนำขึ้นก่อน
+              {customerLocation
+                ? 'เรียงลำดับช่างที่อยู่ในรัศมีบริการและใกล้ตำแหน่งของคุณที่สุดก่อน (ระยะทางโดยประมาณ)'
+                : 'แสดงผลเฉพาะโปรไฟล์ที่ผ่านการอนุมัติแล้ว เรียงลำดับโปรไฟล์แนะนำขึ้นก่อน'}
             </p>
           </div>
           <div className="flex items-center gap-3 text-sm text-gray-600">
@@ -544,14 +728,16 @@ export function CustomerView({
           </div>
         ) : (
           <div className="mt-7 grid grid-cols-1 gap-7 md:grid-cols-2 lg:grid-cols-3">
-            {filteredTechnicians.map((tech) => {
-              const isTeam = tech.type === 'team';
-              const coverPortfolio = tech.portfolio[0];
-              const fallbackImage = CATEGORY_MAP[tech.categories[0]]?.sampleImage || IMAGE_ASSETS.heroTeam;
-              const visibleCategories = tech.categories.slice(0, 3);
-              const extraCount = tech.categories.length - visibleCategories.length;
+            {filteredTechnicians.map(
+              ({ tech, distanceKm, isDistanceApprox, isNationwide, isWithinServiceRadius }) => {
+                const isTeam = tech.type === 'team';
+                const coverPortfolio = tech.portfolio?.[0];
+                const fallbackImage =
+                  CATEGORY_MAP[tech.categories[0]]?.sampleImage || IMAGE_ASSETS.heroTeam;
+                const visibleCategories = tech.categories.slice(0, 3);
+                const extraCount = tech.categories.length - visibleCategories.length;
 
-              return (
+                return (
                 <article
                   key={tech.id}
                   className="group flex flex-col overflow-hidden rounded-2xl border border-gray-200/80 bg-white shadow-xs transition-all duration-200 hover:border-gray-300/80 hover:shadow-lg hover:shadow-slate-900/5"
@@ -629,11 +815,23 @@ export function CustomerView({
                       )}
                     </div>
 
-                    {/* Service area */}
-                    <p className="mt-3 flex items-center gap-1.5 text-sm text-gray-600">
-                      <MapPin className="h-4 w-4 shrink-0 text-gray-400" />
-                      <span className="truncate">{tech.serviceArea}</span>
-                    </p>
+                    {/* Service area & distance */}
+                    <div className="mt-3 flex flex-wrap items-center justify-between gap-x-2 gap-y-1 text-sm text-gray-600">
+                      <p className="flex min-w-0 items-center gap-1.5">
+                        <MapPin className="h-4 w-4 shrink-0 text-gray-400" />
+                        <span className="truncate">{tech.serviceArea}</span>
+                      </p>
+                      {distanceKm !== null && (
+                        <span
+                          className={`shrink-0 whitespace-nowrap text-xs font-semibold tabular-nums ${
+                            isWithinServiceRadius ? 'text-emerald-700' : 'text-amber-700'
+                          }`}
+                        >
+                          {formatDistanceKm(distanceKm, isDistanceApprox)}
+                          {isNationwide ? ' · ทั่วประเทศ' : ''}
+                        </span>
+                      )}
+                    </div>
 
                     <div className="mt-auto pt-5">
                       <button
