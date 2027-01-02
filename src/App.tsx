@@ -48,6 +48,11 @@ import {
   JobApplication,
   JobPost,
   KycSubmission,
+  MembershipBillingCycle,
+  MembershipOrder,
+  MilestoneFileRef,
+  MilestoneRecord,
+  PlatformPaymentSettings,
   Review,
   ReviewDirection,
   TechnicianLevel,
@@ -57,8 +62,10 @@ import {
   UserRole,
 } from './types';
 import { calculateEscrowSplit } from './utils/escrow';
+import { calculateMilestoneSplit } from './utils/milestones';
 import type { ReviewModalTarget } from './components/ReviewModal';
 import type { EscrowViewerRole } from './components/EscrowModal';
+import type { MilestoneViewerRole } from './components/MilestoneModal';
 
 // Code-split secondary views and modals to keep initial homepage bundle lean
 const AdminView = lazy(() =>
@@ -84,6 +91,9 @@ const ReviewModal = lazy(() =>
 );
 const EscrowModal = lazy(() =>
   import('./components/EscrowModal').then((m) => ({ default: m.EscrowModal }))
+);
+const MilestoneModal = lazy(() =>
+  import('./components/MilestoneModal').then((m) => ({ default: m.MilestoneModal }))
 );
 
 const SAMPLES_PERSISTED_KEY = 'prolink_new_category_samples_persisted';
@@ -116,7 +126,9 @@ function sortByDateDesc<T extends { createdAt?: string; updatedAt?: string }>(it
 
 export default function App() {
   const [activeRole, setActiveRole] = useState<UserRole>('customer');
-  const [techDefaultTab, setTechDefaultTab] = useState<'profile' | 'jobs' | 'applied' | 'kyc'>('profile');
+  const [techDefaultTab, setTechDefaultTab] = useState<
+    'profile' | 'jobs' | 'applied' | 'kyc' | 'upgrade'
+  >('profile');
   const [mobileCustomerSection, setMobileCustomerSection] = useState<'home' | 'search'>('home');
   const [selectedCategory, setSelectedCategory] = useState<'all' | TradeCategory>('all');
 
@@ -137,6 +149,9 @@ export default function App() {
   const [escrowPayments, setEscrowPayments] = useState<EscrowPayment[]>([]);
   const [escrowSettings, setEscrowSettings] = useState<EscrowSettings | null>(null);
   const [kycSubmissions, setKycSubmissions] = useState<KycSubmission[]>([]);
+  const [milestones, setMilestones] = useState<MilestoneRecord[]>([]);
+  const [membershipOrders, setMembershipOrders] = useState<MembershipOrder[]>([]);
+  const [platformPayment, setPlatformPayment] = useState<PlatformPaymentSettings | null>(null);
   const [totalViews, setTotalViews] = useState<number | null>(null);
   const [analyticsSummary, setAnalyticsSummary] = useState<AdminAnalyticsSummary | null>(null);
   const [cookieConsentAnswered, setCookieConsentAnswered] = useState<boolean>(() =>
@@ -213,6 +228,7 @@ export default function App() {
   const [viewingTech, setViewingTech] = useState<TechnicianProfile | null>(null);
   const [reviewModalTarget, setReviewModalTarget] = useState<ReviewModalTarget | null>(null);
   const [escrowJobId, setEscrowJobId] = useState<string | null>(null);
+  const [milestoneJobId, setMilestoneJobId] = useState<string | null>(null);
   const [toast, setToast] = useState<ToastMessage | null>(null);
 
   const handleChangeCustomerLocation = (loc: GeoPoint | null) => {
@@ -234,6 +250,12 @@ export default function App() {
   const activeEscrowJob = escrowJobId ? jobs.find((j) => j.id === escrowJobId) || null : null;
   const activeEscrowRecord = escrowJobId
     ? escrowPayments.find((e) => e.jobId === escrowJobId) || null
+    : null;
+  const activeMilestoneJob = milestoneJobId
+    ? jobs.find((j) => j.id === milestoneJobId) || null
+    : null;
+  const activeMilestoneRecord = milestoneJobId
+    ? milestones.find((m) => m.jobId === milestoneJobId) || null
     : null;
 
   const isLoading = loadingMap.technicians || loadingMap.jobs || loadingMap.applications;
@@ -560,6 +582,125 @@ export default function App() {
     return () => unsubKyc();
   }, [authReady, user?.uid, isAdmin]);
 
+  // Authenticated-only real-time listeners for 30/40/30 milestones, membership orders, and platform PromptPay settings
+  useEffect(() => {
+    if (!authReady || !user) {
+      setMilestones([]);
+      setMembershipOrders([]);
+      setPlatformPayment(null);
+      return;
+    }
+
+    const unsubPaymentSettings = onSnapshot(
+      doc(db, 'platform_settings', 'payment'),
+      (snap) => {
+        if (snap.exists()) {
+          setPlatformPayment(snap.data() as PlatformPaymentSettings);
+        } else {
+          setPlatformPayment(null);
+        }
+      },
+      () => {
+        setPlatformPayment(null);
+      }
+    );
+
+    const sortByUpdatedDesc = <T extends { updatedAt?: string; submittedAt?: string }>(rows: T[]) =>
+      [...rows].sort((a, b) =>
+        (b.updatedAt || b.submittedAt || '').localeCompare(a.updatedAt || a.submittedAt || '')
+      );
+
+    if (isAdmin) {
+      const unsubAllMilestones = onSnapshot(
+        collection(db, 'milestones'),
+        (snapshot) => {
+          const rows = snapshot.docs.map((docSnap) => ({
+            ...(docSnap.data() as Omit<MilestoneRecord, 'id'>),
+            id: docSnap.id,
+          }));
+          setMilestones(sortByUpdatedDesc(rows));
+        },
+        () => setMilestones([])
+      );
+
+      const unsubAllOrders = onSnapshot(
+        collection(db, 'membership_orders'),
+        (snapshot) => {
+          const rows = snapshot.docs.map((docSnap) => ({
+            ...(docSnap.data() as Omit<MembershipOrder, 'id'>),
+            id: docSnap.id,
+          }));
+          setMembershipOrders(sortByUpdatedDesc(rows));
+        },
+        () => setMembershipOrders([])
+      );
+
+      return () => {
+        unsubPaymentSettings();
+        unsubAllMilestones();
+        unsubAllOrders();
+      };
+    }
+
+    const milestoneBuckets = new Map<string, MilestoneRecord[]>();
+    const flushMilestones = () => {
+      const merged = new Map<string, MilestoneRecord>();
+      milestoneBuckets.forEach((list) => list.forEach((item) => merged.set(item.id, item)));
+      setMilestones(sortByUpdatedDesc(Array.from(merged.values())));
+    };
+
+    const unsubMyCustomerMilestones = onSnapshot(
+      query(collection(db, 'milestones'), where('customerUid', '==', user.uid)),
+      (snapshot) => {
+        const rows = snapshot.docs.map((docSnap) => ({
+          ...(docSnap.data() as Omit<MilestoneRecord, 'id'>),
+          id: docSnap.id,
+        }));
+        milestoneBuckets.set('customer', rows);
+        flushMilestones();
+      },
+      () => {
+        milestoneBuckets.delete('customer');
+        flushMilestones();
+      }
+    );
+
+    const unsubMyTechMilestones = onSnapshot(
+      query(collection(db, 'milestones'), where('technicianOwnerUid', '==', user.uid)),
+      (snapshot) => {
+        const rows = snapshot.docs.map((docSnap) => ({
+          ...(docSnap.data() as Omit<MilestoneRecord, 'id'>),
+          id: docSnap.id,
+        }));
+        milestoneBuckets.set('tech', rows);
+        flushMilestones();
+      },
+      () => {
+        milestoneBuckets.delete('tech');
+        flushMilestones();
+      }
+    );
+
+    const unsubMyOrders = onSnapshot(
+      query(collection(db, 'membership_orders'), where('ownerUid', '==', user.uid)),
+      (snapshot) => {
+        const rows = snapshot.docs.map((docSnap) => ({
+          ...(docSnap.data() as Omit<MembershipOrder, 'id'>),
+          id: docSnap.id,
+        }));
+        setMembershipOrders(sortByUpdatedDesc(rows));
+      },
+      () => setMembershipOrders([])
+    );
+
+    return () => {
+      unsubPaymentSettings();
+      unsubMyCustomerMilestones();
+      unsubMyTechMilestones();
+      unsubMyOrders();
+    };
+  }, [authReady, user?.uid, isAdmin]);
+
   // Stable key of job IDs owned by the signed-in non-admin user (for scoped application queries)
   const myJobIdsKey =
     user && !isAdmin
@@ -754,6 +895,10 @@ export default function App() {
     }
     setApplications([]);
     setKycSubmissions([]);
+    setMilestones([]);
+    setMembershipOrders([]);
+    setPlatformPayment(null);
+    setMilestoneJobId(null);
     setActiveTechId('');
     setListenerErrors({ technicians: null, jobs: null, applications: null });
     setActiveRole('customer');
@@ -1280,6 +1425,15 @@ export default function App() {
     });
   };
 
+  const isJobReviewUnlocked = (jobId: string): boolean => {
+    const milestone = milestones.find((m) => m.jobId === jobId);
+    if (milestone) {
+      return milestone.overallStatus === 'completed' || milestone.stage3.status === 'closed';
+    }
+    const escrow = escrowPayments.find((e) => e.jobId === jobId);
+    return escrow?.status === 'completed';
+  };
+
   const handleOpenReviewTechnician = (job: JobPost) => {
     if (!user) {
       openAuthPrompt('กรุณาเข้าสู่ระบบก่อนให้คะแนนและรีวิวช่าง', null);
@@ -1291,6 +1445,10 @@ export default function App() {
     }
     if (!isAdmin && job.customerUid !== user.uid) {
       showToast('คุณสามารถให้คะแนนได้เฉพาะงานที่คุณเป็นผู้ประกาศเท่านั้น', 'warning');
+      return;
+    }
+    if (!isJobReviewUnlocked(job.id)) {
+      showToast('เปิดสิทธิ์ให้คะแนนรีวิวเมื่อจบงวดที่ 3 และแอดมินกดปิดงานแล้วครับ', 'info');
       return;
     }
     const reviewId = `${job.id}_customer_to_tech`;
@@ -1314,6 +1472,10 @@ export default function App() {
     }
     if (!job.customerUid) {
       showToast('ไม่พบข้อมูลบัญชีลูกค้าสำหรับงานนี้', 'warning');
+      return;
+    }
+    if (!isJobReviewUnlocked(job.id)) {
+      showToast('เปิดสิทธิ์ให้คะแนนรีวิวเมื่อจบงวดที่ 3 และแอดมินกดปิดงานแล้วครับ', 'info');
       return;
     }
     const reviewId = `${job.id}_tech_to_customer`;
@@ -1928,6 +2090,510 @@ export default function App() {
     return Boolean(res);
   };
 
+  const getMilestoneErrorText = (err: unknown, fallback: string): string => {
+    const code =
+      typeof err === 'object' && err !== null && 'code' in err
+        ? String((err as { code: unknown }).code)
+        : '';
+    if (code === 'permission-denied') {
+      return 'ยังไม่มีสิทธิ์ดำเนินการงวดงาน 30/40/30 (permission-denied) กรุณาเพิ่มและ Publish Firestore Rules สำหรับ "milestones"';
+    }
+    return fallback;
+  };
+
+  const handleOpenMilestone = (job: JobPost) => {
+    if (!user) {
+      openAuthPrompt('กรุณาเข้าสู่ระบบก่อนใช้งานระบบติดตามงาน 30/40/30', null);
+      return;
+    }
+    setMilestoneJobId(job.id);
+  };
+
+  const handleCreateMilestone = async (payload: {
+    job: JobPost;
+    totalAmount: number;
+  }): Promise<boolean> => {
+    if (!user) return false;
+    const { job } = payload;
+    if (!isAdmin && job.customerUid !== user.uid) {
+      showToast('คุณสามารถเปิดใบติดตามงานได้เฉพาะงานของคุณเองเท่านั้น', 'warning');
+      return false;
+    }
+    if (!job.selectedTechnicianId || !job.selectedTechnicianName) {
+      showToast('กรุณาเลือกช่างสำหรับงานนี้ก่อนเปิดติดตามงวดงาน', 'info');
+      return false;
+    }
+    const tech = technicians.find((t) => t.id === job.selectedTechnicianId);
+    const appMatch = applications.find((a) => a.id === job.selectedApplicationId);
+    const techOwnerUid = tech?.ownerUid || appMatch?.applicantUid || '';
+    const split = calculateMilestoneSplit(payload.totalAmount);
+    if (split.totalAmount < 1) return false;
+    const nowIso = new Date().toISOString();
+
+    const res = await runWithLock(`createMilestone:${job.id}`, async () => {
+      try {
+        const record: Omit<MilestoneRecord, 'id'> = {
+          jobId: job.id,
+          jobTitle: job.title,
+          customerUid: job.customerUid || user.uid,
+          customerName: job.customerName,
+          technicianId: job.selectedTechnicianId!,
+          technicianName: job.selectedTechnicianName!,
+          technicianOwnerUid: techOwnerUid,
+          totalAmount: split.totalAmount,
+          stage1Amount: split.stage1Amount,
+          stage2Amount: split.stage2Amount,
+          stage3Amount: split.stage3Amount,
+          stage1: { status: 'pending_slip' },
+          stage2: { status: 'locked', sitePhotos: [] },
+          stage3: { status: 'locked', completionPhotos: [] },
+          overallStatus: 'in_progress',
+          createdAt: nowIso,
+          updatedAt: nowIso,
+        };
+        await setDoc(doc(db, 'milestones', job.id), stripUndefined(record));
+        showToast('เปิดใบติดตามงาน 30/40/30 เรียบร้อยแล้ว สามารถแนบสลิปงวดที่ 1 (30%) ได้เลย');
+        return true;
+      } catch (err) {
+        console.error('Error creating milestone:', err);
+        showToast(getMilestoneErrorText(err, 'ไม่สามารถเปิดใบติดตามงานได้'), 'warning');
+        return false;
+      }
+    });
+    return Boolean(res);
+  };
+
+  const handleUpdateMilestoneTechBank = async (
+    milestone: MilestoneRecord,
+    bankInfo: {
+      techBankName: string;
+      techBankAccountName: string;
+      techBankAccountNumber: string;
+      techPromptPayId: string;
+    }
+  ): Promise<boolean> => {
+    if (!user) return false;
+    if (!isAdmin && milestone.technicianOwnerUid !== user.uid) return false;
+    const res = await runWithLock(`milestoneBank:${milestone.id}`, async () => {
+      try {
+        await updateDoc(doc(db, 'milestones', milestone.id), {
+          ...bankInfo,
+          updatedAt: new Date().toISOString(),
+        });
+        showToast('บันทึกบัญชีรับเงินตรงของช่างเรียบร้อยแล้ว');
+        return true;
+      } catch (err) {
+        console.error('Error updating milestone bank:', err);
+        showToast(getMilestoneErrorText(err, 'ไม่สามารถบันทึกบัญชีรับเงินได้'), 'warning');
+        return false;
+      }
+    });
+    return Boolean(res);
+  };
+
+  const handleSubmitMilestoneSlip = async (
+    milestone: MilestoneRecord,
+    stage: 1 | 2 | 3,
+    slip: MilestoneFileRef,
+    transferNote: string
+  ): Promise<boolean> => {
+    if (!user) return false;
+    if (!isAdmin && milestone.customerUid !== user.uid) return false;
+    const nowIso = new Date().toISOString();
+    const res = await runWithLock(`milestoneSlip:${milestone.id}:${stage}`, async () => {
+      try {
+        const updatePayload: Record<string, unknown> = { updatedAt: nowIso };
+        if (stage === 1) {
+          updatePayload.stage1 = stripUndefined({
+            ...milestone.stage1,
+            status: 'pending_tech_confirm',
+            slip,
+            transferNote,
+            customerSubmittedAt: nowIso,
+          });
+        } else if (stage === 2) {
+          updatePayload.stage2 = stripUndefined({
+            ...milestone.stage2,
+            status: 'pending_admin',
+            slip,
+            transferNote,
+            customerSubmittedAt: nowIso,
+          });
+        } else {
+          updatePayload.stage3 = stripUndefined({
+            ...milestone.stage3,
+            status: 'pending_admin',
+            slip,
+            transferNote,
+            customerSubmittedAt: nowIso,
+          });
+        }
+        await updateDoc(doc(db, 'milestones', milestone.id), updatePayload);
+        showToast(
+          stage === 1
+            ? 'ส่งสลิปมัดจำ 30% เรียบร้อยแล้ว รอช่างกดยืนยันรับเงิน'
+            : `ส่งสลิปงวดที่ ${stage} เรียบร้อยแล้ว รอแอดมินตรวจสอบ`
+        );
+        return true;
+      } catch (err) {
+        console.error('Error submitting milestone slip:', err);
+        showToast(getMilestoneErrorText(err, 'ไม่สามารถบันทึกสลิปงวดงานได้'), 'warning');
+        return false;
+      }
+    });
+    return Boolean(res);
+  };
+
+  const handleTechConfirmMilestoneStage1 = async (
+    milestone: MilestoneRecord
+  ): Promise<boolean> => {
+    if (!user) return false;
+    if (!isAdmin && milestone.technicianOwnerUid !== user.uid) return false;
+    const nowIso = new Date().toISOString();
+    const res = await runWithLock(`milestoneTechConfirm:${milestone.id}`, async () => {
+      try {
+        await updateDoc(doc(db, 'milestones', milestone.id), {
+          stage1: stripUndefined({
+            ...milestone.stage1,
+            status: 'pending_admin',
+            techConfirmedAt: nowIso,
+          }),
+          updatedAt: nowIso,
+        });
+        showToast('ยืนยันได้รับเงินมัดจำ 30% เรียบร้อยแล้ว รอแอดมินกดรับทราบ');
+        return true;
+      } catch (err) {
+        console.error('Error confirming stage 1:', err);
+        showToast(getMilestoneErrorText(err, 'ไม่สามารถยืนยันการรับเงินได้'), 'warning');
+        return false;
+      }
+    });
+    return Boolean(res);
+  };
+
+  const handleTechSubmitMilestonePhotos = async (
+    milestone: MilestoneRecord,
+    stage: 2 | 3,
+    photos: MilestoneFileRef[],
+    note: string
+  ): Promise<boolean> => {
+    if (!user) return false;
+    if (!isAdmin && milestone.technicianOwnerUid !== user.uid) return false;
+    const nowIso = new Date().toISOString();
+    const res = await runWithLock(`milestonePhotos:${milestone.id}:${stage}`, async () => {
+      try {
+        if (stage === 2) {
+          await updateDoc(doc(db, 'milestones', milestone.id), {
+            stage2: stripUndefined({
+              ...milestone.stage2,
+              status: 'pending_slip',
+              sitePhotos: [...milestone.stage2.sitePhotos, ...photos].slice(0, 8),
+              techNote: note,
+              techSubmittedAt: nowIso,
+            }),
+            updatedAt: nowIso,
+          });
+          showToast('ส่งรูปหน้างานงวดที่ 2 เรียบร้อยแล้ว รอลูกค้าโอนและแนบสลิป 40%');
+        } else {
+          await updateDoc(doc(db, 'milestones', milestone.id), {
+            stage3: stripUndefined({
+              ...milestone.stage3,
+              status: 'pending_slip',
+              completionPhotos: [...milestone.stage3.completionPhotos, ...photos].slice(0, 8),
+              warrantyNote: note,
+              techSubmittedAt: nowIso,
+            }),
+            updatedAt: nowIso,
+          });
+          showToast('ส่งมอบงานและหลักฐานรับประกันเรียบร้อยแล้ว รอลูกค้าโอนงวดสุดท้าย 30%');
+        }
+        return true;
+      } catch (err) {
+        console.error('Error submitting milestone photos:', err);
+        showToast(getMilestoneErrorText(err, 'ไม่สามารถบันทึกรูปหลักฐานได้'), 'warning');
+        return false;
+      }
+    });
+    return Boolean(res);
+  };
+
+  const handleAdminVerifyMilestoneStage = async (
+    milestone: MilestoneRecord,
+    stage: 1 | 2 | 3,
+    adminNote: string
+  ): Promise<boolean> => {
+    if (!isAdmin || !user) return false;
+    const nowIso = new Date().toISOString();
+    const res = await runWithLock(`milestoneVerify:${milestone.id}:${stage}`, async () => {
+      try {
+        const updatePayload: Record<string, unknown> = {
+          adminNote,
+          updatedAt: nowIso,
+        };
+        if (stage === 1) {
+          updatePayload.stage1 = stripUndefined({
+            ...milestone.stage1,
+            status: 'verified',
+            adminVerifiedAt: nowIso,
+            adminVerifiedByEmail: user.email || ADMIN_EMAIL,
+          });
+          updatePayload.stage2 = stripUndefined({
+            ...milestone.stage2,
+            status:
+              milestone.stage2.status === 'locked'
+                ? 'pending_site_photo'
+                : milestone.stage2.status,
+          });
+        } else if (stage === 2) {
+          updatePayload.stage2 = stripUndefined({
+            ...milestone.stage2,
+            status: 'verified',
+            adminVerifiedAt: nowIso,
+            adminVerifiedByEmail: user.email || ADMIN_EMAIL,
+          });
+          updatePayload.stage3 = stripUndefined({
+            ...milestone.stage3,
+            status:
+              milestone.stage3.status === 'locked'
+                ? 'pending_completion_photo'
+                : milestone.stage3.status,
+          });
+        } else {
+          updatePayload.stage3 = stripUndefined({
+            ...milestone.stage3,
+            status: 'closed',
+            adminClosedAt: nowIso,
+            adminClosedByEmail: user.email || ADMIN_EMAIL,
+          });
+          updatePayload.overallStatus = 'completed';
+        }
+        await updateDoc(doc(db, 'milestones', milestone.id), updatePayload);
+        showToast(
+          stage === 3
+            ? 'ปิดงานครบ 3 งวดสมบูรณ์แล้ว เปิดสิทธิ์ให้ลูกค้าและช่างรีวิว 2 ทางได้ทันที'
+            : `แอดมินรับทราบงวดที่ ${stage} เรียบร้อยแล้ว ปลดล็อกงวดถัดไปให้ดำเนินการต่อ`
+        );
+        return true;
+      } catch (err) {
+        console.error('Error verifying milestone stage:', err);
+        showToast(getMilestoneErrorText(err, 'ไม่สามารถอัปเดตสถานะงวดงานได้'), 'warning');
+        return false;
+      }
+    });
+    return Boolean(res);
+  };
+
+  const handleOpenMilestoneDispute = async (
+    milestone: MilestoneRecord,
+    role: 'customer' | 'technician',
+    reason: string
+  ): Promise<boolean> => {
+    if (!user) return false;
+    const allowed =
+      isAdmin ||
+      (role === 'customer' && milestone.customerUid === user.uid) ||
+      (role === 'technician' && milestone.technicianOwnerUid === user.uid);
+    if (!allowed) return false;
+    const nowIso = new Date().toISOString();
+    const res = await runWithLock(`milestoneDispute:${milestone.id}`, async () => {
+      try {
+        await updateDoc(doc(db, 'milestones', milestone.id), {
+          overallStatus: 'disputed',
+          disputeReason: reason,
+          disputeByRole: role,
+          disputeAt: nowIso,
+          updatedAt: nowIso,
+        });
+        showToast('ส่งเรื่องแจ้งปัญหาให้แอดมินช่วยตรวจสอบเรียบร้อยแล้ว', 'info');
+        return true;
+      } catch (err) {
+        console.error('Error opening milestone dispute:', err);
+        showToast(getMilestoneErrorText(err, 'ไม่สามารถแจ้งปัญหาได้'), 'warning');
+        return false;
+      }
+    });
+    return Boolean(res);
+  };
+
+  const handleAdminResolveMilestoneDispute = async (
+    milestone: MilestoneRecord,
+    outcome: 'resume' | 'close',
+    adminNote: string
+  ): Promise<boolean> => {
+    if (!isAdmin || !user) return false;
+    const nowIso = new Date().toISOString();
+    const res = await runWithLock(`milestoneResolve:${milestone.id}`, async () => {
+      try {
+        const updatePayload: Record<string, unknown> = {
+          overallStatus: outcome === 'close' ? 'completed' : 'in_progress',
+          adminNote,
+          resolvedAt: nowIso,
+          updatedAt: nowIso,
+        };
+        if (outcome === 'close') {
+          updatePayload.stage3 = stripUndefined({
+            ...milestone.stage3,
+            status: 'closed',
+            adminClosedAt: nowIso,
+            adminClosedByEmail: user.email || ADMIN_EMAIL,
+          });
+        }
+        await updateDoc(doc(db, 'milestones', milestone.id), updatePayload);
+        showToast(
+          outcome === 'close'
+            ? 'ปิดข้อพิพาทและปิดงานเรียบร้อยแล้ว เปิดสิทธิ์รีวิว 2 ทางแล้ว'
+            : 'เคลียร์ข้อพิพาทเรียบร้อยแล้ว คู่สัญญาสามารถดำเนินงานต่อได้'
+        );
+        return true;
+      } catch (err) {
+        console.error('Error resolving milestone dispute:', err);
+        showToast(getMilestoneErrorText(err, 'ไม่สามารถบันทึกผลการตัดสินได้'), 'warning');
+        return false;
+      }
+    });
+    return Boolean(res);
+  };
+
+  const handleSavePlatformPayment = async (
+    settings: Omit<PlatformPaymentSettings, 'updatedAt'>
+  ): Promise<boolean> => {
+    if (!isAdmin) return false;
+    const res = await runWithLock('savePlatformPayment', async () => {
+      try {
+        await setDoc(
+          doc(db, 'platform_settings', 'payment'),
+          stripUndefined({
+            ...settings,
+            updatedAt: new Date().toISOString(),
+          })
+        );
+        showToast('บันทึกหมายเลข PromptPay แพลตฟอร์มเรียบร้อยแล้ว');
+        return true;
+      } catch (err) {
+        console.error('Error saving platform payment:', err);
+        showToast(
+          'ไม่สามารถบันทึกตั้งค่า PromptPay ได้ กรุณาตรวจสอบ Firestore Rules สำหรับ "platform_settings"',
+          'warning'
+        );
+        return false;
+      }
+    });
+    return Boolean(res);
+  };
+
+  const handleSubmitMembershipOrder = async (payload: {
+    techId: string;
+    techName: string;
+    ownerUid: string;
+    currentLevel: TechnicianLevel;
+    targetLevel: TechnicianLevel;
+    billingCycle: MembershipBillingCycle;
+    amount: number;
+    slip: MilestoneFileRef;
+    transferRef?: string;
+    note?: string;
+    avgRatingAtSubmission?: number;
+    reviewCountAtSubmission?: number;
+  }): Promise<boolean> => {
+    if (!user) return false;
+    const tech = technicians.find((t) => t.id === payload.techId);
+    if (!tech || (!isAdmin && tech.ownerUid !== user.uid)) {
+      showToast('คุณสามารถส่งคำขออัปเกรดได้เฉพาะโปรไฟล์ของตนเองเท่านั้น', 'warning');
+      return false;
+    }
+    const nowIso = new Date().toISOString();
+    const res = await runWithLock(`submitMembership:${payload.techId}`, async () => {
+      try {
+        await addDoc(
+          collection(db, 'membership_orders'),
+          stripUndefined({
+            ...payload,
+            ownerUid: isAdmin ? tech.ownerUid || user.uid : user.uid,
+            status: 'pending',
+            rejectionReason: '',
+            submittedAt: nowIso,
+            updatedAt: nowIso,
+          })
+        );
+        showToast(
+          `ส่งสลิปขออัปเกรดเป็น Level ${payload.targetLevel} เรียบร้อยแล้ว รอแอดมินตรวจสอบ`
+        );
+        return true;
+      } catch (err) {
+        console.error('Error submitting membership order:', err);
+        showToast(
+          'ไม่สามารถส่งคำขออัปเกรดได้ กรุณาตรวจสอบ Firestore Rules สำหรับ "membership_orders"',
+          'warning'
+        );
+        return false;
+      }
+    });
+    return Boolean(res);
+  };
+
+  const handleApproveMembershipOrder = async (order: MembershipOrder): Promise<boolean> => {
+    if (!isAdmin || !user) return false;
+    const nowIso = new Date().toISOString();
+    const res = await runWithLock(`approveMembership:${order.id}`, async () => {
+      try {
+        const batch = writeBatch(db);
+        batch.update(doc(db, 'membership_orders', order.id), {
+          status: 'approved',
+          rejectionReason: '',
+          reviewedAt: nowIso,
+          reviewedByEmail: user.email || ADMIN_EMAIL,
+          updatedAt: nowIso,
+        });
+        const techUpdate: Record<string, unknown> = {
+          level: order.targetLevel,
+          updatedAt: nowIso,
+        };
+        if (order.targetLevel >= 4) {
+          techUpdate.featured = true;
+        }
+        batch.update(doc(db, 'technicians', order.techId), techUpdate);
+        await batch.commit();
+        showToast(
+          `อนุมัติอัปเกรด "${order.techName}" เป็น Level ${order.targetLevel} เรียบร้อยแล้ว${
+            order.targetLevel >= 4 ? ' (เปิดป้ายแนะนำ Featured อัตโนมัติ)' : ''
+          }`
+        );
+        return true;
+      } catch (err) {
+        console.error('Error approving membership order:', err);
+        showToast('ไม่สามารถอนุมัติการอัปเกรดได้ กรุณาตรวจสอบ Firestore Rules', 'warning');
+        return false;
+      }
+    });
+    return Boolean(res);
+  };
+
+  const handleRejectMembershipOrder = async (
+    order: MembershipOrder,
+    reason: string
+  ): Promise<boolean> => {
+    if (!isAdmin || !user) return false;
+    const nowIso = new Date().toISOString();
+    const res = await runWithLock(`rejectMembership:${order.id}`, async () => {
+      try {
+        await updateDoc(doc(db, 'membership_orders', order.id), {
+          status: 'rejected',
+          rejectionReason: reason,
+          reviewedAt: nowIso,
+          reviewedByEmail: user.email || ADMIN_EMAIL,
+          updatedAt: nowIso,
+        });
+        showToast(`ตีกลับสลิปอัปเกรดของ "${order.techName}" เรียบร้อยแล้ว`, 'info');
+        return true;
+      } catch (err) {
+        console.error('Error rejecting membership order:', err);
+        showToast('ไม่สามารถตีกลับคำขออัปเกรดได้', 'warning');
+        return false;
+      }
+    });
+    return Boolean(res);
+  };
+
   const missingNewCategorySamples = NEW_CATEGORY_SAMPLE_TECHNICIANS.filter(
     (sample) => !technicians.some((existing) => existing.id === sample.id)
   );
@@ -2080,6 +2746,8 @@ export default function App() {
             onOpenReviewTechnician={handleOpenReviewTechnician}
             escrowPayments={escrowPayments}
             onOpenEscrow={handleOpenEscrow}
+            milestones={milestones}
+            onOpenMilestone={handleOpenMilestone}
             totalViews={totalViews}
             onTrackSearch={trackSearchFilter}
             onTrackNearbyClick={trackNearbyClick}
@@ -2114,6 +2782,11 @@ export default function App() {
                 onOpenEscrow={handleOpenEscrow}
                 kycSubmissions={kycSubmissions}
                 onSubmitKyc={handleSubmitKyc}
+                milestones={milestones}
+                onOpenMilestone={handleOpenMilestone}
+                membershipOrders={membershipOrders}
+                platformPayment={platformPayment}
+                onSubmitMembershipOrder={handleSubmitMembershipOrder}
                 onNotify={showToast}
                 defaultTab={techDefaultTab}
                 onTabChange={setTechDefaultTab}
@@ -2178,6 +2851,13 @@ export default function App() {
               kycSubmissions={kycSubmissions}
               onApproveKyc={handleApproveKyc}
               onRejectKyc={handleRejectKyc}
+              milestones={milestones}
+              onOpenMilestone={handleOpenMilestone}
+              membershipOrders={membershipOrders}
+              platformPayment={platformPayment}
+              onSavePlatformPayment={handleSavePlatformPayment}
+              onApproveMembershipOrder={handleApproveMembershipOrder}
+              onRejectMembershipOrder={handleRejectMembershipOrder}
             />
           </Suspense>
         )}
@@ -2222,6 +2902,8 @@ export default function App() {
             onToggleJobStatus={handleToggleJobStatus}
             escrow={escrowPayments.find((e) => e.jobId === selectedJobForApplicants.id) || null}
             onOpenEscrow={handleOpenEscrow}
+            milestone={milestones.find((m) => m.jobId === selectedJobForApplicants.id) || null}
+            onOpenMilestone={handleOpenMilestone}
           />
         )}
 
@@ -2270,6 +2952,48 @@ export default function App() {
             onResolveDispute={handleResolveEscrowDispute}
           />
         )}
+
+        {activeMilestoneJob && user && (() => {
+          const viewerRole: MilestoneViewerRole =
+            isAdmin && activeRole === 'admin'
+              ? 'admin'
+              : activeMilestoneJob.customerUid === user.uid
+              ? 'customer'
+              : isAdmin
+              ? 'admin'
+              : 'technician';
+          const reviewDirection =
+            viewerRole === 'customer' ? 'customer_to_tech' : 'tech_to_customer';
+          const hasReviewed = reviews.some(
+            (r) => r.id === `${activeMilestoneJob.id}_${reviewDirection}`
+          );
+          return (
+            <MilestoneModal
+              job={activeMilestoneJob}
+              milestone={activeMilestoneRecord}
+              viewerRole={viewerRole}
+              currentUserUid={user.uid}
+              onClose={() => setMilestoneJobId(null)}
+              onCreateMilestone={handleCreateMilestone}
+              onUpdateTechBank={handleUpdateMilestoneTechBank}
+              onSubmitStageSlip={handleSubmitMilestoneSlip}
+              onTechConfirmStage1={handleTechConfirmMilestoneStage1}
+              onTechSubmitStagePhotos={handleTechSubmitMilestonePhotos}
+              onAdminVerifyStage={handleAdminVerifyMilestoneStage}
+              onOpenDispute={handleOpenMilestoneDispute}
+              onAdminResolveDispute={handleAdminResolveMilestoneDispute}
+              hasReviewed={hasReviewed}
+              onOpenReview={
+                viewerRole === 'customer'
+                  ? () => handleOpenReviewTechnician(activeMilestoneJob)
+                  : viewerRole === 'technician'
+                  ? () => handleOpenReviewCustomer(activeMilestoneJob)
+                  : undefined
+              }
+              onNotify={showToast}
+            />
+          );
+        })()}
 
         {isAuthOpen && (
           <AuthModal

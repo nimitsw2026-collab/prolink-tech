@@ -4,6 +4,7 @@ import {
   BarChart3,
   CheckCircle2,
   Clock,
+  Crown,
   Eye,
   Lock,
   LocateFixed,
@@ -12,6 +13,7 @@ import {
   Phone,
   Plus,
   Search,
+  ShieldCheck,
   Smartphone,
   Star,
   Trash2,
@@ -35,14 +37,20 @@ import {
   JobApplication,
   JobPost,
   KycSubmission,
+  MembershipOrder,
+  MilestoneRecord,
+  PlatformPaymentSettings,
   Review,
   TechnicianLevel,
   TechnicianProfile,
 } from '../types';
 import { AdminAnalyticsSummary } from '../utils/analytics';
+import { isMilestoneAwaitingAdmin } from '../utils/milestones';
 import { formatThaiCurrency, formatThaiDate } from '../utils/storage';
 import { AdminEscrowSection } from './AdminEscrowSection';
 import { AdminKycPanel } from './AdminKycPanel';
+import { AdminMembershipsTab } from './AdminMembershipsTab';
+import { AdminMilestonesTab } from './AdminMilestonesTab';
 import { CustomSelect } from './CustomSelect';
 
 interface AdminViewProps {
@@ -68,6 +76,15 @@ interface AdminViewProps {
   kycSubmissions?: KycSubmission[];
   onApproveKyc?: (submission: KycSubmission) => Promise<boolean>;
   onRejectKyc?: (submission: KycSubmission, reason: string) => Promise<boolean>;
+  milestones?: MilestoneRecord[];
+  onOpenMilestone?: (job: JobPost) => void;
+  membershipOrders?: MembershipOrder[];
+  platformPayment?: PlatformPaymentSettings | null;
+  onSavePlatformPayment?: (
+    settings: Omit<PlatformPaymentSettings, 'updatedAt'>
+  ) => Promise<boolean>;
+  onApproveMembershipOrder?: (order: MembershipOrder) => Promise<boolean>;
+  onRejectMembershipOrder?: (order: MembershipOrder, reason: string) => Promise<boolean>;
 }
 
 const TECH_STATUS_META: Record<
@@ -102,7 +119,15 @@ export function AdminView({
   kycSubmissions = [],
   onApproveKyc,
   onRejectKyc,
+  milestones = [],
+  onOpenMilestone,
+  membershipOrders = [],
+  platformPayment = null,
+  onSavePlatformPayment,
+  onApproveMembershipOrder,
+  onRejectMembershipOrder,
 }: AdminViewProps) {
+  const [adminTab, setAdminTab] = useState<'overview' | 'milestones' | 'memberships'>('overview');
   const [statusFilter, setStatusFilter] = useState<'all' | ApprovalStatus>('all');
   const [reviewDirectionFilter, setReviewDirectionFilter] = useState<
     'all' | 'customer_to_tech' | 'tech_to_customer'
@@ -191,6 +216,79 @@ export function AdminView({
         )}
       </div>
 
+      {/* Admin Dashboard Tabs */}
+      <div className="mt-5 flex items-center gap-2 overflow-x-auto border-b border-gray-200 scrollbar-none">
+        <button
+          type="button"
+          onClick={() => setAdminTab('overview')}
+          className={`flex shrink-0 items-center gap-2 whitespace-nowrap border-b-2 px-4 py-3 text-sm font-semibold transition-colors ${
+            adminTab === 'overview'
+              ? 'border-blue-900 text-blue-900'
+              : 'border-transparent text-gray-500 hover:text-gray-800'
+          }`}
+        >
+          <Users className="h-4 w-4 shrink-0" />
+          ภาพรวม &amp; ช่าง / KYC
+        </button>
+        <button
+          type="button"
+          onClick={() => setAdminTab('milestones')}
+          className={`flex shrink-0 items-center gap-2 whitespace-nowrap border-b-2 px-4 py-3 text-sm font-semibold transition-colors ${
+            adminTab === 'milestones'
+              ? 'border-blue-900 text-blue-900'
+              : 'border-transparent text-gray-500 hover:text-gray-800'
+          }`}
+        >
+          <ShieldCheck className="h-4 w-4 shrink-0" />
+          ตรวจงวดงาน 30/40/30
+          {milestones.filter(isMilestoneAwaitingAdmin).length > 0 && (
+            <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold text-amber-800 tabular-nums">
+              {milestones.filter(isMilestoneAwaitingAdmin).length}
+            </span>
+          )}
+        </button>
+        <button
+          type="button"
+          onClick={() => setAdminTab('memberships')}
+          className={`flex shrink-0 items-center gap-2 whitespace-nowrap border-b-2 px-4 py-3 text-sm font-semibold transition-colors ${
+            adminTab === 'memberships'
+              ? 'border-blue-900 text-blue-900'
+              : 'border-transparent text-gray-500 hover:text-gray-800'
+          }`}
+        >
+          <Crown className="h-4 w-4 shrink-0 text-amber-500" />
+          ตรวจสลิปอัปเกรด Level
+          {membershipOrders.filter((o) => o.status === 'pending').length > 0 && (
+            <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold text-amber-800 tabular-nums">
+              {membershipOrders.filter((o) => o.status === 'pending').length}
+            </span>
+          )}
+        </button>
+      </div>
+
+      {adminTab === 'milestones' && onOpenMilestone && (
+        <AdminMilestonesTab
+          milestones={milestones}
+          jobs={jobs}
+          onOpenMilestone={onOpenMilestone}
+        />
+      )}
+
+      {adminTab === 'memberships' &&
+        onSavePlatformPayment &&
+        onApproveMembershipOrder &&
+        onRejectMembershipOrder && (
+          <AdminMembershipsTab
+            orders={membershipOrders}
+            platformPayment={platformPayment}
+            onSavePlatformPayment={onSavePlatformPayment}
+            onApproveOrder={onApproveMembershipOrder}
+            onRejectOrder={onRejectMembershipOrder}
+          />
+        )}
+
+      {adminTab === 'overview' && (
+        <>
       {/* KPI Overview Strip */}
       <div className="mt-6 grid grid-cols-2 gap-4 lg:grid-cols-4">
         <div className="rounded-xl border border-gray-200 bg-white p-5">
@@ -1014,6 +1112,8 @@ export function AdminView({
           </table>
         </div>
       </section>
+        </>
+      )}
 
       {/* Confirm Delete Job Modal */}
       {confirmDeleteJob && (

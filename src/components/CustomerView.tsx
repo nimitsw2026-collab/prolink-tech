@@ -48,11 +48,13 @@ import {
   GeoPoint,
   JobApplication,
   JobPost,
+  MilestoneRecord,
   Review,
   TechnicianProfile,
   TradeCategory,
 } from '../types';
 import { ESCROW_STATUS_META } from '../utils/escrow';
+import { getMilestoneSummaryLabel } from '../utils/milestones';
 import {
   CUSTOMER_RADIUS_FILTER_OPTIONS,
   coversNationwide,
@@ -86,6 +88,8 @@ interface CustomerViewProps {
   onOpenReviewTechnician?: (job: JobPost) => void;
   escrowPayments?: EscrowPayment[];
   onOpenEscrow?: (job: JobPost) => void;
+  milestones?: MilestoneRecord[];
+  onOpenMilestone?: (job: JobPost) => void;
   totalViews?: number | null;
   onTrackSearch?: (params: {
     category: 'all' | TradeCategory;
@@ -116,6 +120,8 @@ export function CustomerView({
   onOpenReviewTechnician,
   escrowPayments = [],
   onOpenEscrow,
+  milestones = [],
+  onOpenMilestone,
   totalViews = null,
   onTrackSearch,
   onTrackNearbyClick,
@@ -1134,24 +1140,37 @@ export function CustomerView({
                     </div>
 
                     <div className="flex flex-wrap items-center gap-2 border-t border-gray-100 pt-3 lg:shrink-0 lg:border-t-0 lg:pt-0">
-                      {hasSelection && onOpenEscrow && (() => {
-                        const escrow = escrowPayments.find((e) => e.jobId === job.id);
+                      {hasSelection && onOpenMilestone && (() => {
+                        const milestone = milestones.find((m) => m.jobId === job.id);
+                        const summary = milestone ? getMilestoneSummaryLabel(milestone) : null;
                         return (
                           <button
                             type="button"
-                            onClick={() => onOpenEscrow(job)}
+                            onClick={() => onOpenMilestone(job)}
                             className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg px-3.5 py-2 text-xs font-semibold transition-colors ${
-                              escrow?.status === 'delivery_submitted'
+                              milestone &&
+                              (milestone.stage2.status === 'pending_slip' ||
+                                milestone.stage3.status === 'pending_slip')
                                 ? 'bg-emerald-600 text-white hover:bg-emerald-700'
                                 : 'border border-blue-900 bg-blue-50 text-blue-900 hover:bg-blue-100'
                             }`}
                           >
                             <ShieldCheck className="h-3.5 w-3.5" />
-                            {!escrow
-                              ? 'พักเงิน 70/30'
-                              : escrow.status === 'delivery_submitted'
-                              ? 'ตรวจรับงาน (จ่าย 30%)'
-                              : 'จัดการพักเงิน'}
+                            {summary ? summary.shortLabel : 'ติดตามงาน 30/40/30'}
+                          </button>
+                        );
+                      })()}
+                      {hasSelection && onOpenEscrow && (() => {
+                        const escrow = escrowPayments.find((e) => e.jobId === job.id);
+                        if (!escrow) return null;
+                        return (
+                          <button
+                            type="button"
+                            onClick={() => onOpenEscrow(job)}
+                            className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg border border-gray-300 bg-white px-3 py-2 text-xs font-semibold text-gray-700 transition-colors hover:bg-gray-50"
+                          >
+                            <ShieldCheck className="h-3.5 w-3.5" />
+                            พักเงินเดิม
                           </button>
                         );
                       })()}
@@ -1161,9 +1180,25 @@ export function CustomerView({
                             <Star className="h-3.5 w-3.5 fill-amber-400 text-amber-400" />
                             รีวิวแล้ว {reviewByJobId[job.id].rating}/5
                           </span>
-                        ) : (
-                          onOpenReviewTechnician &&
-                          job.selectedTechnicianId && (
+                        ) : (() => {
+                          const milestone = milestones.find((m) => m.jobId === job.id);
+                          const escrow = escrowPayments.find((e) => e.jobId === job.id);
+                          const reviewUnlocked =
+                            milestone?.overallStatus === 'completed' ||
+                            milestone?.stage3.status === 'closed' ||
+                            escrow?.status === 'completed';
+                          if (!onOpenReviewTechnician || !job.selectedTechnicianId) return null;
+                          if (!reviewUnlocked) {
+                            return (
+                              <span
+                                title="เปิดสิทธิ์ให้คะแนนเมื่อจบงวดที่ 3 และแอดมินกดปิดงานแล้ว"
+                                className="inline-flex items-center gap-1 whitespace-nowrap rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-[11px] font-medium text-gray-500"
+                              >
+                                รีวิวได้หลังปิดงวด 3
+                              </span>
+                            );
+                          }
+                          return (
                             <button
                               type="button"
                               onClick={() => onOpenReviewTechnician(job)}
@@ -1172,8 +1207,8 @@ export function CustomerView({
                               <Star className="h-3.5 w-3.5 fill-white" />
                               ให้คะแนนช่าง
                             </button>
-                          )
-                        ))}
+                          );
+                        })())}
                       {onViewJobApplicants && (
                         <button
                           type="button"

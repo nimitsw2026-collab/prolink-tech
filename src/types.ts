@@ -247,6 +247,129 @@ export interface EscrowPayment {
   updatedAt: string;
 }
 
+export type MilestoneStage1Status =
+  | 'pending_slip'
+  | 'pending_tech_confirm'
+  | 'pending_admin'
+  | 'verified';
+
+export type MilestoneStage2Status =
+  | 'locked'
+  | 'pending_site_photo'
+  | 'pending_slip'
+  | 'pending_admin'
+  | 'verified';
+
+export type MilestoneStage3Status =
+  | 'locked'
+  | 'pending_completion_photo'
+  | 'pending_slip'
+  | 'pending_admin'
+  | 'closed';
+
+export type MilestoneOverallStatus = 'in_progress' | 'disputed' | 'completed';
+
+export interface MilestoneFileRef {
+  url: string;
+  path: string;
+  name: string;
+  contentType: string;
+}
+
+export interface MilestoneRecord {
+  id: string; // deterministic: jobId
+  jobId: string;
+  jobTitle: string;
+  customerUid: string;
+  customerName: string;
+  technicianId: string;
+  technicianName: string;
+  technicianOwnerUid: string;
+  totalAmount: number;
+  stage1Amount: number; // 30%
+  stage2Amount: number; // 40%
+  stage3Amount: number; // 30%
+  // Technician direct payout info (customer transfers directly to tech)
+  techBankName?: string;
+  techBankAccountName?: string;
+  techBankAccountNumber?: string;
+  techPromptPayId?: string;
+  stage1: {
+    status: MilestoneStage1Status;
+    slip?: MilestoneFileRef;
+    transferNote?: string;
+    customerSubmittedAt?: string;
+    techConfirmedAt?: string;
+    adminVerifiedAt?: string;
+    adminVerifiedByEmail?: string;
+  };
+  stage2: {
+    status: MilestoneStage2Status;
+    sitePhotos: MilestoneFileRef[];
+    techNote?: string;
+    techSubmittedAt?: string;
+    slip?: MilestoneFileRef;
+    transferNote?: string;
+    customerSubmittedAt?: string;
+    adminVerifiedAt?: string;
+    adminVerifiedByEmail?: string;
+  };
+  stage3: {
+    status: MilestoneStage3Status;
+    completionPhotos: MilestoneFileRef[];
+    warrantyNote?: string;
+    techSubmittedAt?: string;
+    slip?: MilestoneFileRef;
+    transferNote?: string;
+    customerSubmittedAt?: string;
+    adminClosedAt?: string;
+    adminClosedByEmail?: string;
+  };
+  overallStatus: MilestoneOverallStatus;
+  disputeReason?: string;
+  disputeByRole?: 'customer' | 'technician';
+  disputeAt?: string;
+  adminNote?: string;
+  resolvedAt?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type MembershipBillingCycle = 'monthly' | 'yearly';
+
+export type MembershipOrderStatus = 'pending' | 'approved' | 'rejected';
+
+export interface PlatformPaymentSettings {
+  promptPayId: string;
+  accountName: string;
+  bankName?: string;
+  bankAccountNumber?: string;
+  note?: string;
+  updatedAt: string;
+}
+
+export interface MembershipOrder {
+  id: string;
+  techId: string;
+  techName: string;
+  ownerUid: string;
+  currentLevel: TechnicianLevel;
+  targetLevel: TechnicianLevel;
+  billingCycle: MembershipBillingCycle;
+  amount: number;
+  slip: MilestoneFileRef;
+  transferRef?: string;
+  note?: string;
+  avgRatingAtSubmission?: number;
+  reviewCountAtSubmission?: number;
+  status: MembershipOrderStatus;
+  rejectionReason?: string;
+  submittedAt: string;
+  reviewedAt?: string;
+  reviewedByEmail?: string;
+  updatedAt: string;
+}
+
 export interface ToastMessage {
   id: string;
   text: string;
