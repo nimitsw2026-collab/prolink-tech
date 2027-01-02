@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
   ArrowRight,
+  BadgeCheck,
   Building2,
   CheckCircle2,
   Droplets,
@@ -32,9 +33,10 @@ import {
   REGION_ZONES,
   RegionZoneId,
   getMainCategoryForTrade,
-  getQuotaForArea,
+  getVerifiedQuotaForArea,
   matchesTechnicianArea,
 } from '../data/filterData';
+import { getPrimaryCategory, getSecondaryCategories } from '../utils/kyc';
 import { CATEGORIES, CATEGORY_MAP, IMAGE_ASSETS, UPCOMING_CATEGORIES } from '../data/seed';
 import {
   computeRatingSummary,
@@ -204,8 +206,14 @@ export function CustomerView({
 
   const activeQuotaInfo = useMemo(() => {
     if (!selectedZone || !selectedProvince || !selectedDistrict) return null;
-    return getQuotaForArea(selectedZone, selectedProvince, selectedDistrict, selectedCategory);
-  }, [selectedZone, selectedProvince, selectedDistrict, selectedCategory]);
+    return getVerifiedQuotaForArea(
+      technicians,
+      selectedZone,
+      selectedProvince,
+      selectedDistrict,
+      selectedCategory
+    );
+  }, [technicians, selectedZone, selectedProvince, selectedDistrict, selectedCategory]);
 
   const hasActiveFilters = Boolean(
     appliedQuery ||
@@ -683,7 +691,13 @@ export function CustomerView({
                     },
                     ...availableDistricts.map((dist) => {
                       const q = selectedZone
-                        ? getQuotaForArea(selectedZone, selectedProvince, dist, selectedCategory)
+                        ? getVerifiedQuotaForArea(
+                            technicians,
+                            selectedZone,
+                            selectedProvince,
+                            dist,
+                            selectedCategory
+                          )
                         : null;
                       return {
                         value: dist,
@@ -813,8 +827,6 @@ export function CustomerView({
                 const coverPortfolio = tech.portfolio?.[0];
                 const fallbackImage =
                   CATEGORY_MAP[tech.categories[0]]?.sampleImage || IMAGE_ASSETS.heroTeam;
-                const visibleCategories = tech.categories.slice(0, 3);
-                const extraCount = tech.categories.length - visibleCategories.length;
 
                 return (
                 <article
@@ -890,26 +902,64 @@ export function CustomerView({
                           {tech.name.trim().charAt(0)}
                         </div>
                       )}
-                      <h3 className="min-w-0 flex-1 truncate text-base font-bold leading-snug text-slate-900">
-                        {tech.name}
-                      </h3>
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <h3 className="truncate text-base font-bold leading-snug text-slate-900">
+                            {tech.name}
+                          </h3>
+                          {tech.kycStatus === 'approved' && (
+                            <span
+                              title={
+                                tech.kycEntityType === 'company'
+                                  ? 'Verified Company'
+                                  : 'ยืนยันตัวตนแล้ว (Verified)'
+                              }
+                              className={`inline-flex shrink-0 items-center gap-0.5 rounded border px-1.5 py-0.5 text-[10px] font-bold leading-none ${
+                                tech.kycEntityType === 'company'
+                                  ? 'border-indigo-200 bg-indigo-50 text-indigo-800'
+                                  : 'border-emerald-200 bg-emerald-50 text-emerald-800'
+                              }`}
+                            >
+                              <BadgeCheck className="h-3 w-3 shrink-0" />
+                              {tech.kycEntityType === 'company' ? 'Verified Company' : 'Verified'}
+                            </span>
+                          )}
+                        </div>
+                      </div>
                     </div>
 
-                    {/* Primary specialties (max 3 tags) */}
+                    {/* Primary quota trade + secondary skills */}
                     <div className="mt-3.5 flex flex-wrap items-center gap-1.5">
-                      {visibleCategories.map((cat) => (
-                        <span
-                          key={cat}
-                          className="rounded-md bg-sky-50 px-2.5 py-1 text-xs font-medium text-sky-800"
-                        >
-                          {CATEGORY_MAP[cat].shortLabel}
-                        </span>
-                      ))}
-                      {extraCount > 0 && (
-                        <span className="rounded-md bg-gray-100 px-2 py-1 text-xs font-medium text-gray-600 tabular-nums">
-                          +{extraCount}
-                        </span>
-                      )}
+                      {(() => {
+                        const primaryCat = getPrimaryCategory(tech);
+                        const secondaryCats = getSecondaryCategories(tech);
+                        const visibleSecondary = secondaryCats.slice(0, 2);
+                        const hiddenCount = secondaryCats.length - visibleSecondary.length;
+                        return (
+                          <>
+                            <span
+                              title="สายงานหลัก (นับโควตา 1 สายงาน)"
+                              className="rounded-md bg-blue-900/10 px-2.5 py-1 text-xs font-semibold text-blue-900"
+                            >
+                              {CATEGORY_MAP[primaryCat]?.shortLabel}
+                            </span>
+                            {visibleSecondary.map((cat) => (
+                              <span
+                                key={cat}
+                                title="ทักษะเสริม (ไม่เบียดโควตาหลัก)"
+                                className="rounded-md bg-sky-50 px-2.5 py-1 text-xs font-medium text-sky-800"
+                              >
+                                {CATEGORY_MAP[cat]?.shortLabel}
+                              </span>
+                            ))}
+                            {hiddenCount > 0 && (
+                              <span className="rounded-md bg-gray-100 px-2 py-1 text-xs font-medium text-gray-600 tabular-nums">
+                                +{hiddenCount}
+                              </span>
+                            )}
+                          </>
+                        );
+                      })()}
                     </div>
 
                     {/* Service area & distance */}

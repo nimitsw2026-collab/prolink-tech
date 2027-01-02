@@ -47,6 +47,7 @@ import {
   GeoPoint,
   JobApplication,
   JobPost,
+  KycSubmission,
   Review,
   ReviewDirection,
   TechnicianLevel,
@@ -115,7 +116,7 @@ function sortByDateDesc<T extends { createdAt?: string; updatedAt?: string }>(it
 
 export default function App() {
   const [activeRole, setActiveRole] = useState<UserRole>('customer');
-  const [techDefaultTab, setTechDefaultTab] = useState<'profile' | 'jobs' | 'applied'>('profile');
+  const [techDefaultTab, setTechDefaultTab] = useState<'profile' | 'jobs' | 'applied' | 'kyc'>('profile');
   const [mobileCustomerSection, setMobileCustomerSection] = useState<'home' | 'search'>('home');
   const [selectedCategory, setSelectedCategory] = useState<'all' | TradeCategory>('all');
 
@@ -135,6 +136,7 @@ export default function App() {
   const [reviews, setReviews] = useState<Review[]>([]);
   const [escrowPayments, setEscrowPayments] = useState<EscrowPayment[]>([]);
   const [escrowSettings, setEscrowSettings] = useState<EscrowSettings | null>(null);
+  const [kycSubmissions, setKycSubmissions] = useState<KycSubmission[]>([]);
   const [totalViews, setTotalViews] = useState<number | null>(null);
   const [analyticsSummary, setAnalyticsSummary] = useState<AdminAnalyticsSummary | null>(null);
   const [cookieConsentAnswered, setCookieConsentAnswered] = useState<boolean>(() =>
@@ -517,6 +519,47 @@ export default function App() {
     };
   }, [authReady, user?.uid, isAdmin]);
 
+  // Authenticated-only real-time listener for private KYC submissions (owner or admin only)
+  useEffect(() => {
+    if (!authReady || !user) {
+      setKycSubmissions([]);
+      return;
+    }
+
+    const sortBySubmittedDesc = (rows: KycSubmission[]) =>
+      [...rows].sort((a, b) =>
+        (b.submittedAt || b.updatedAt || '').localeCompare(a.submittedAt || a.updatedAt || '')
+      );
+
+    const kycQuery = isAdmin
+      ? collection(db, 'kyc_submissions')
+      : query(collection(db, 'kyc_submissions'), where('ownerUid', '==', user.uid));
+
+    const unsubKyc = onSnapshot(
+      kycQuery,
+      (snapshot) => {
+        const rows = snapshot.docs.map((docSnap) => ({
+          ...(docSnap.data() as Omit<KycSubmission, 'id'>),
+          id: docSnap.id,
+        }));
+        setKycSubmissions(sortBySubmittedDesc(rows));
+      },
+      (err) => {
+        const code =
+          typeof err === 'object' && err !== null && 'code' in err
+            ? String((err as { code: unknown }).code)
+            : '';
+        // Ignore permission-denied gracefully before kyc_submissions rules are published
+        if (code !== 'permission-denied') {
+          console.error('Firestore kyc_submissions listener error:', err);
+        }
+        setKycSubmissions([]);
+      }
+    );
+
+    return () => unsubKyc();
+  }, [authReady, user?.uid, isAdmin]);
+
   // Stable key of job IDs owned by the signed-in non-admin user (for scoped application queries)
   const myJobIdsKey =
     user && !isAdmin
@@ -710,6 +753,7 @@ export default function App() {
       unsubApplicationsRef.current = null;
     }
     setApplications([]);
+    setKycSubmissions([]);
     setActiveTechId('');
     setListenerErrors({ technicians: null, jobs: null, applications: null });
     setActiveRole('customer');
@@ -1728,6 +1772,162 @@ export default function App() {
     return Boolean(res);
   };
 
+  const getKycErrorText = (err: unknown, fallback: string): string => {
+    const code =
+      typeof err === 'object' && err !== null && 'code' in err
+        ? String((err as { code: unknown }).code)
+        : '';
+    if (code === 'permission-denied') {
+      return 'ยังไม่มีสิทธิ์บันทึกข้อมูลยืนยันตัวตน (permission-denied) กรุณาเพิ่มและ Publish Firestore Rules สำหรับ "kyc_submissions"';
+    }
+    return fallback;
+  };
+
+  const handleSubmitKyc = async (
+    payload: Omit<KycSubmission, 'id' | 'submittedAt' | 'updatedAt' | 'status'>
+  ): Promise<boolean> => {
+    if (!user) {
+      openAuthPrompt('กรุณาเข้าสู่ระบบก่อนส่งเอกสารยืนยันตัวตน (KYC)', 'technicianProfile');
+      return false;
+    }
+    const tech = technicians.find((t) => t.id === payload.techId);
+    if (!tech) {
+      showToast('ไม่พบข้อมูลโปรไฟล์ช่าง กรุณาบันทึกโปรไฟล์ก่อนส่งเอกสารยืนยันตัวตน', 'warning');
+      return false;
+    }
+    if (!isAdmin && tech.ownerUid !== user.uid) {
+      showToast('คุณสามารถส่งเอกสารยืนยันตัวตนได้เฉพาะโปรไฟล์ของตนเองเท่านั้น', 'warning');
+      return false;
+    }
+
+    const nowIso = new Date().toISOString();
+    const res = await runWithLock(`submitKyc:${payload.techId}`, async () => {
+      try {
+        const cleanDoc = stripUndefined({
+          techId: payload.techId,
+          techName: payload.techName,
+          ownerUid: isAdmin ? tech.ownerUid || user.uid : user.uid,
+          entityType: payload.entityType,
+          primaryCategory: payload.primaryCategory,
+          serviceArea: payload.serviceArea,
+          baseProvince: payload.baseProvince,
+          baseDistrict: payload.baseDistrict,
+          phone: payload.phone,
+          lineId: payload.lineId,
+          pageUrl: payload.pageUrl,
+          idCardFile: payload.idCardFile,
+          selfieWithIdFile: payload.selfieWithIdFile,
+          companyCertFile: payload.companyCertFile,
+          vatCertFile: payload.vatCertFile,
+          directorIdFile: payload.directorIdFile,
+          toolPhotos: payload.toolPhotos,
+          portfolioPhotos: payload.portfolioPhotos,
+          certificateFiles: payload.certificateFiles,
+          experienceRange: payload.experienceRange,
+          preferredBrands: payload.preferredBrands,
+          teamSizeOption: payload.teamSizeOption,
+          warrantyOption: payload.warrantyOption,
+          status: 'pending',
+          rejectionReason: '',
+          submittedAt: nowIso,
+          updatedAt: nowIso,
+        });
+
+        // Write strictly to private kyc_submissions collection (never put PII URLs on public technicians docs)
+        await setDoc(doc(db, 'kyc_submissions', payload.techId), cleanDoc);
+        showToast('ส่งเอกสารยืนยันตัวตนเรียบร้อยแล้ว อยู่ระหว่างการตรวจสอบโดยทีมงาน');
+        return true;
+      } catch (err) {
+        console.error('Error submitting KYC:', err);
+        showToast(
+          getKycErrorText(err, 'ไม่สามารถส่งข้อมูลยืนยันตัวตนได้ กรุณาลองใหม่อีกครั้ง'),
+          'warning'
+        );
+        return false;
+      }
+    });
+    return Boolean(res);
+  };
+
+  const handleApproveKyc = async (submission: KycSubmission): Promise<boolean> => {
+    if (!isAdmin || !user) return false;
+    const nowIso = new Date().toISOString();
+    const res = await runWithLock(`approveKyc:${submission.id}`, async () => {
+      try {
+        const batch = writeBatch(db);
+        batch.update(doc(db, 'kyc_submissions', submission.id), {
+          status: 'approved',
+          rejectionReason: '',
+          reviewedAt: nowIso,
+          reviewedByEmail: user.email || ADMIN_EMAIL,
+          updatedAt: nowIso,
+        });
+        batch.update(doc(db, 'technicians', submission.techId), {
+          kycStatus: 'approved',
+          kycEntityType: submission.entityType,
+          primaryCategory: submission.primaryCategory,
+          kycRejectionReason: '',
+          status: 'approved',
+          updatedAt: nowIso,
+        });
+        await batch.commit();
+        showToast(
+          `อนุมัติยืนยันตัวตน "${submission.techName}" เรียบร้อยแล้ว แสดงป้าย Verified หน้าเว็บทันที`
+        );
+        return true;
+      } catch (err) {
+        console.error('Error approving KYC:', err);
+        showToast(
+          getKycErrorText(err, 'ไม่สามารถอนุมัติข้อมูลยืนยันตัวตนได้ กรุณาตรวจสอบ Firestore Rules'),
+          'warning'
+        );
+        return false;
+      }
+    });
+    return Boolean(res);
+  };
+
+  const handleRejectKyc = async (submission: KycSubmission, reason: string): Promise<boolean> => {
+    if (!isAdmin || !user) return false;
+    const trimmedReason = reason.trim();
+    if (!trimmedReason) {
+      showToast('กรุณาระบุเหตุผลในการไม่อนุมัติ / ขอข้อมูลเพิ่มเติม', 'info');
+      return false;
+    }
+    const nowIso = new Date().toISOString();
+    const res = await runWithLock(`rejectKyc:${submission.id}`, async () => {
+      try {
+        const batch = writeBatch(db);
+        batch.update(doc(db, 'kyc_submissions', submission.id), {
+          status: 'rejected',
+          rejectionReason: trimmedReason,
+          reviewedAt: nowIso,
+          reviewedByEmail: user.email || ADMIN_EMAIL,
+          updatedAt: nowIso,
+        });
+        batch.update(doc(db, 'technicians', submission.techId), {
+          kycStatus: 'rejected',
+          kycRejectionReason: trimmedReason,
+          updatedAt: nowIso,
+        });
+        await batch.commit();
+        showToast(
+          `ตีกลับเอกสาร KYC ของ "${submission.techName}" เรียบร้อยแล้ว ช่างจะเห็นเหตุผลเพื่อแก้ไขส่งใหม่`,
+          'info'
+        );
+        return true;
+      } catch (err) {
+        console.error('Error rejecting KYC:', err);
+        showToast(
+          getKycErrorText(err, 'ไม่สามารถส่งผลการตรวจสอบ KYC ได้ กรุณาตรวจสอบ Firestore Rules'),
+          'warning'
+        );
+        return false;
+      }
+    });
+    return Boolean(res);
+  };
+
   const missingNewCategorySamples = NEW_CATEGORY_SAMPLE_TECHNICIANS.filter(
     (sample) => !technicians.some((existing) => existing.id === sample.id)
   );
@@ -1912,6 +2112,8 @@ export default function App() {
                 onOpenReviewCustomer={handleOpenReviewCustomer}
                 escrowPayments={escrowPayments}
                 onOpenEscrow={handleOpenEscrow}
+                kycSubmissions={kycSubmissions}
+                onSubmitKyc={handleSubmitKyc}
                 onNotify={showToast}
                 defaultTab={techDefaultTab}
                 onTabChange={setTechDefaultTab}
@@ -1973,6 +2175,9 @@ export default function App() {
               escrowSettings={escrowSettings}
               onSaveEscrowSettings={handleSaveEscrowSettings}
               onOpenEscrow={handleOpenEscrow}
+              kycSubmissions={kycSubmissions}
+              onApproveKyc={handleApproveKyc}
+              onRejectKyc={handleRejectKyc}
             />
           </Suspense>
         )}

@@ -387,6 +387,60 @@ export function getQuotaForArea(
 }
 
 /**
+ * Counts REAL verified-only technicians occupying primary quota slots for an area & trade.
+ * Enforces:
+ *  - Only technicians with profile status === 'approved' AND kycStatus === 'approved' count.
+ *  - Each technician consumes at most 1 primary slot (primaryCategory || categories[0]).
+ *  - Secondary categories unlocked by Level upgrades do NOT consume quota slots in other trades.
+ */
+export function getVerifiedQuotaForArea(
+  technicians: Array<{
+    status: string;
+    kycStatus?: string;
+    primaryCategory?: TradeCategory;
+    categories: TradeCategory[];
+    baseZoneId?: string;
+    baseProvince?: string;
+    baseDistrict?: string;
+    serviceArea: string;
+  }>,
+  zoneId: RegionZoneId,
+  provinceName: string,
+  districtName: string,
+  tradeId: 'all' | TradeCategory
+): AreaQuotaInfo {
+  const zone = REGION_ZONES.find((z) => z.id === zoneId);
+  const max = zone ? zone.maxQuota : 3;
+
+  const coreDistrict = districtName.replace(/^(เขต|อ\.)/, '').trim().toLowerCase();
+
+  const used = technicians.filter((tech) => {
+    if (tech.status !== 'approved' || tech.kycStatus !== 'approved') return false;
+
+    const primaryTrade = tech.primaryCategory || tech.categories[0];
+    if (tradeId !== 'all' && primaryTrade !== tradeId) return false;
+
+    if (tech.baseDistrict && tech.baseProvince) {
+      return tech.baseProvince === provinceName && tech.baseDistrict === districtName;
+    }
+
+    const area = (tech.serviceArea || '').toLowerCase();
+    if (coreDistrict && area.includes(coreDistrict)) {
+      return !provinceName || area.includes(provinceName.toLowerCase()) || area.includes('กทม');
+    }
+    return false;
+  }).length;
+
+  const available = Math.max(0, max - used);
+  return {
+    used,
+    max,
+    available,
+    isFull: available === 0,
+  };
+}
+
+/**
  * Matches a technician's free-text serviceArea against the cascading region/province/district filter.
  */
 export function matchesServiceArea(

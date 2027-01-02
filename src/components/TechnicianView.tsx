@@ -1,6 +1,7 @@
 import { ChangeEvent, FormEvent, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Award,
+  BadgeCheck,
   Camera,
   Check,
   CheckCircle2,
@@ -49,6 +50,7 @@ import {
   GeoPoint,
   JobApplication,
   JobPost,
+  KycSubmission,
   PortfolioItem,
   Review,
   TechnicianProfile,
@@ -56,6 +58,8 @@ import {
   TradeCategory,
 } from '../types';
 import { ESCROW_STATUS_META } from '../utils/escrow';
+import { KYC_STATUS_META } from '../utils/kyc';
+import { KycVerificationWizard } from './KycVerificationWizard';
 import { compressImageFile } from '../utils/image';
 import {
   SERVICE_RADIUS_OPTIONS,
@@ -92,9 +96,13 @@ interface TechnicianViewProps {
   onOpenReviewCustomer?: (job: JobPost) => void;
   escrowPayments?: EscrowPayment[];
   onOpenEscrow?: (job: JobPost) => void;
+  kycSubmissions?: KycSubmission[];
+  onSubmitKyc?: (
+    payload: Omit<KycSubmission, 'id' | 'submittedAt' | 'updatedAt' | 'status'>
+  ) => Promise<boolean>;
   onNotify?: (text: string, tone?: 'success' | 'info' | 'warning') => void;
-  defaultTab?: 'profile' | 'jobs' | 'applied';
-  onTabChange?: (tab: 'profile' | 'jobs' | 'applied') => void;
+  defaultTab?: 'profile' | 'jobs' | 'applied' | 'kyc';
+  onTabChange?: (tab: 'profile' | 'jobs' | 'applied' | 'kyc') => void;
 }
 
 const STATUS_LABEL: Record<TechnicianProfile['status'], { text: string; className: string }> = {
@@ -118,14 +126,16 @@ export function TechnicianView({
   onOpenReviewCustomer,
   escrowPayments = [],
   onOpenEscrow,
+  kycSubmissions = [],
+  onSubmitKyc,
   onNotify,
   defaultTab = 'profile',
   onTabChange,
 }: TechnicianViewProps) {
-  const [activeTab, setActiveTab] = useState<'profile' | 'jobs' | 'applied'>(defaultTab);
+  const [activeTab, setActiveTab] = useState<'profile' | 'jobs' | 'applied' | 'kyc'>(defaultTab);
   const [isCreatingNew, setIsCreatingNew] = useState(false);
 
-  const switchTab = (tab: 'profile' | 'jobs' | 'applied') => {
+  const switchTab = (tab: 'profile' | 'jobs' | 'applied' | 'kyc') => {
     setActiveTab(tab);
     onTabChange?.(tab);
   };
@@ -869,7 +879,54 @@ export function TechnicianView({
           งานที่ฉันสมัคร
           <span className="tabular-nums text-xs text-sky-700">({myApplications.length})</span>
         </button>
+        {!isCreatingNew && activeProfile && onSubmitKyc && (
+          <button
+            type="button"
+            onClick={() => switchTab('kyc')}
+            className={`flex shrink-0 items-center gap-2 whitespace-nowrap border-b-2 px-4 py-3 text-sm font-semibold transition-colors ${
+              activeTab === 'kyc'
+                ? 'border-blue-900 text-blue-900'
+                : 'border-transparent text-gray-500 hover:text-gray-800'
+            }`}
+          >
+            <ShieldCheck className="h-4 w-4 shrink-0" />
+            ยืนยันตัวตน (KYC)
+            {(() => {
+              const kycRec = kycSubmissions.find((k) => k.techId === activeProfile.id);
+              const kycState = kycRec?.status || activeProfile.kycStatus || 'none';
+              if (kycState === 'approved') {
+                return <BadgeCheck className="h-4 w-4 text-emerald-600" />;
+              }
+              if (kycState === 'pending') {
+                return (
+                  <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold text-amber-800">
+                    รอตรวจ
+                  </span>
+                );
+              }
+              if (kycState === 'rejected') {
+                return (
+                  <span className="rounded bg-red-100 px-1.5 py-0.5 text-[10px] font-bold text-red-800">
+                    แก้ไข
+                  </span>
+                );
+              }
+              return null;
+            })()}
+          </button>
+        )}
       </div>
+
+      {/* Tab 4: KYC & Portfolio Verification */}
+      {activeTab === 'kyc' && !isCreatingNew && activeProfile && onSubmitKyc && (
+        <KycVerificationWizard
+          profile={activeProfile}
+          currentUserUid={currentUserUid}
+          existingSubmission={kycSubmissions.find((k) => k.techId === activeProfile.id) || null}
+          onSubmitKyc={onSubmitKyc}
+          onNotify={onNotify}
+        />
+      )}
 
       {/* Tab 1: Profile Management */}
       {activeTab === 'profile' && (
@@ -899,6 +956,56 @@ export function TechnicianView({
               {isSaving ? 'กำลังบันทึก...' : 'บันทึกโปรไฟล์'}
             </button>
           </div>
+
+          {/* Inline KYC Status Banner inside Profile Tab */}
+          {!isCreatingNew && activeProfile && onSubmitKyc && (() => {
+            const kycRec = kycSubmissions.find((k) => k.techId === activeProfile.id);
+            const kycState = kycRec?.status || activeProfile.kycStatus || 'none';
+            const kycMeta = KYC_STATUS_META[kycState];
+            const isCompany = (kycRec?.entityType || activeProfile.kycEntityType) === 'company';
+            return (
+              <div
+                className={`flex flex-col gap-3 rounded-2xl border px-5 py-4 sm:flex-row sm:items-center sm:justify-between ${kycMeta.badgeClass}`}
+              >
+                <div className="flex items-start gap-2.5">
+                  {kycState === 'approved' ? (
+                    <BadgeCheck className="mt-0.5 h-5 w-5 shrink-0 text-emerald-600" />
+                  ) : (
+                    <ShieldCheck className="mt-0.5 h-5 w-5 shrink-0" />
+                  )}
+                  <div className="text-xs">
+                    <p className="text-sm font-bold">
+                      {kycState === 'approved'
+                        ? isCompany
+                          ? 'Verified Company · ยืนยันตัวตนนิติบุคคลแล้ว'
+                          : 'ยืนยันตัวตนแล้ว (Verified)'
+                        : kycMeta.label}
+                    </p>
+                    <p className="mt-0.5 opacity-90">
+                      {kycState === 'none'
+                        ? 'ส่งเอกสาร KYC และหลักฐานผลงานเพื่อรับป้าย Verified และเข้าโควตาหลักประจำเขต/อำเภอ'
+                        : kycState === 'pending'
+                        ? 'เอกสารของคุณถูกส่งแล้ว ทีมงานกำลังตรวจสอบความถูกต้อง'
+                        : kycState === 'rejected'
+                        ? `เหตุผล: ${kycRec?.rejectionReason || activeProfile.kycRejectionReason || 'กรุณาตรวจสอบและส่งข้อมูลใหม่'}`
+                        : 'โปรไฟล์ของคุณแสดงป้ายยืนยันตัวตนและถูกนับในโควตาหลักเรียบร้อยแล้ว'}
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => switchTab('kyc')}
+                  className="shrink-0 self-start rounded-xl border border-current/25 bg-white px-4 py-2 text-xs font-semibold text-slate-900 hover:bg-gray-50 sm:self-auto"
+                >
+                  {kycState === 'none'
+                    ? 'เริ่มยืนยันตัวตน (KYC)'
+                    : kycState === 'rejected'
+                    ? 'แก้ไขและส่งใหม่'
+                    : 'ดูสถานะ KYC'}
+                </button>
+              </div>
+            );
+          })()}
 
           {formError && (
             <div

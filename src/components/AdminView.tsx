@@ -34,6 +34,7 @@ import {
   EscrowSettings,
   JobApplication,
   JobPost,
+  KycSubmission,
   Review,
   TechnicianLevel,
   TechnicianProfile,
@@ -41,6 +42,7 @@ import {
 import { AdminAnalyticsSummary } from '../utils/analytics';
 import { formatThaiCurrency, formatThaiDate } from '../utils/storage';
 import { AdminEscrowSection } from './AdminEscrowSection';
+import { AdminKycPanel } from './AdminKycPanel';
 import { CustomSelect } from './CustomSelect';
 
 interface AdminViewProps {
@@ -63,6 +65,9 @@ interface AdminViewProps {
   escrowSettings?: EscrowSettings | null;
   onSaveEscrowSettings?: (settings: Omit<EscrowSettings, 'updatedAt'>) => Promise<boolean>;
   onOpenEscrow?: (job: JobPost) => void;
+  kycSubmissions?: KycSubmission[];
+  onApproveKyc?: (submission: KycSubmission) => Promise<boolean>;
+  onRejectKyc?: (submission: KycSubmission, reason: string) => Promise<boolean>;
 }
 
 const TECH_STATUS_META: Record<
@@ -94,6 +99,9 @@ export function AdminView({
   escrowSettings = null,
   onSaveEscrowSettings,
   onOpenEscrow,
+  kycSubmissions = [],
+  onApproveKyc,
+  onRejectKyc,
 }: AdminViewProps) {
   const [statusFilter, setStatusFilter] = useState<'all' | ApprovalStatus>('all');
   const [reviewDirectionFilter, setReviewDirectionFilter] = useState<
@@ -545,6 +553,14 @@ export function AdminView({
           </div>
         )}
       </section>
+
+      {onApproveKyc && onRejectKyc && (
+        <AdminKycPanel
+          submissions={kycSubmissions}
+          onApprove={onApproveKyc}
+          onReject={onRejectKyc}
+        />
+      )}
 
       {onSaveEscrowSettings && onOpenEscrow && (
         <AdminEscrowSection

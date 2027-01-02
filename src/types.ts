@@ -74,6 +74,65 @@ export interface TechnicianProfile {
   level?: TechnicianLevel;
   featured: boolean;
   ownerUid?: string;
+  kycStatus?: 'none' | KycStatus;
+  kycEntityType?: KycEntityType;
+  primaryCategory?: TradeCategory;
+  kycRejectionReason?: string;
+  updatedAt: string;
+}
+
+export type KycEntityType = 'individual' | 'company';
+
+export type KycStatus = 'pending' | 'approved' | 'rejected';
+
+export type KycExperienceRange = '1_3' | '3_5' | '5_plus';
+
+export type KycTeamSizeOption = 'solo' | 'small_2_3' | 'large_4_plus';
+
+export type KycWarrantyOption = '3_months' | '6_months' | '1_year' | 'none';
+
+export interface KycFileRef {
+  url: string;
+  path: string;
+  name: string;
+  contentType: string;
+}
+
+export interface KycSubmission {
+  id: string; // deterministic: techId
+  techId: string;
+  techName: string;
+  ownerUid: string;
+  entityType: KycEntityType;
+  primaryCategory: TradeCategory;
+  serviceArea: string;
+  baseProvince?: string;
+  baseDistrict?: string;
+  phone: string;
+  lineId?: string;
+  pageUrl?: string;
+  // Individual docs (private — Storage path scoped to kyc/{uid}/...)
+  idCardFile?: KycFileRef;
+  selfieWithIdFile?: KycFileRef;
+  // Company docs
+  companyCertFile?: KycFileRef;
+  vatCertFile?: KycFileRef; // ภ.พ.20 (optional)
+  directorIdFile?: KycFileRef;
+  // Skill verification docs
+  toolPhotos: KycFileRef[];
+  portfolioPhotos: KycFileRef[];
+  certificateFiles: KycFileRef[];
+  // Technical info
+  experienceRange: KycExperienceRange;
+  preferredBrands: string[];
+  teamSizeOption: KycTeamSizeOption;
+  warrantyOption: KycWarrantyOption;
+  // Review metadata
+  status: KycStatus;
+  rejectionReason?: string;
+  submittedAt: string;
+  reviewedAt?: string;
+  reviewedByEmail?: string;
   updatedAt: string;
 }
 

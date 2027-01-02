@@ -1,8 +1,21 @@
 import { useState } from 'react';
-import { Award, Briefcase, Check, Copy, MapPin, Phone, Star, User, Users, X } from 'lucide-react';
+import {
+  Award,
+  BadgeCheck,
+  Briefcase,
+  Check,
+  Copy,
+  MapPin,
+  Phone,
+  Star,
+  User,
+  Users,
+  X,
+} from 'lucide-react';
 import { CATEGORY_MAP } from '../data/seed';
 import { computeRatingSummary, getTechnicianLevelMeta } from '../data/levels';
 import { GeoPoint, Review, TechnicianProfile } from '../types';
+import { getPrimaryCategory, getSecondaryCategories } from '../utils/kyc';
 import {
   coversNationwide,
   formatDistanceKm,
@@ -157,15 +170,41 @@ export function TechnicianDetailModal({
                 </span>
               </div>
 
-              <h2
-                id="tech-detail-title"
-                className="mt-1.5 text-xl font-bold text-slate-900 sm:text-2xl"
-              >
-                {technician.name}
-              </h2>
-              <p className="mt-1 text-sm text-gray-600">
-                {technician.categories.map((cat) => CATEGORY_MAP[cat].label).join(' · ')}
-              </p>
+              <div className="flex flex-wrap items-center gap-2">
+                <h2
+                  id="tech-detail-title"
+                  className="text-xl font-bold text-slate-900 sm:text-2xl"
+                >
+                  {technician.name}
+                </h2>
+                {technician.kycStatus === 'approved' && (
+                  <span
+                    className={`inline-flex shrink-0 items-center gap-1 rounded-md border px-2 py-0.5 text-xs font-bold ${
+                      technician.kycEntityType === 'company'
+                        ? 'border-indigo-200 bg-indigo-50 text-indigo-800'
+                        : 'border-emerald-200 bg-emerald-50 text-emerald-800'
+                    }`}
+                  >
+                    <BadgeCheck className="h-3.5 w-3.5" />
+                    {technician.kycEntityType === 'company'
+                      ? 'Verified Company'
+                      : 'ยืนยันตัวตนแล้ว (Verified)'}
+                  </span>
+                )}
+              </div>
+              <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-xs">
+                <span className="inline-flex items-center rounded-md bg-blue-900/10 px-2 py-0.5 font-semibold text-blue-900">
+                  สายงานหลัก (โควตา): {CATEGORY_MAP[getPrimaryCategory(technician)]?.label}
+                </span>
+                {getSecondaryCategories(technician).map((cat) => (
+                  <span
+                    key={cat}
+                    className="inline-flex items-center rounded-md bg-gray-100 px-2 py-0.5 font-medium text-gray-700"
+                  >
+                    ทักษะเสริม: {CATEGORY_MAP[cat]?.shortLabel}
+                  </span>
+                ))}
+              </div>
             </div>
           </div>
 
