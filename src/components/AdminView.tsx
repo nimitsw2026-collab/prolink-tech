@@ -334,7 +334,7 @@ export function AdminView({
         <div className="rounded-xl border border-gray-200 bg-white p-5">
           <p className="text-xs font-medium text-gray-500">จำนวนทีมช่าง</p>
           <p className="mt-2 text-3xl font-bold text-sky-700 tabular-nums">{stats.totalTeams}</p>
-          <p className="mt-1 text-xs text-gray-500">ทีมขนาด 2-10 คน</p>
+          <p className="mt-1 text-xs text-gray-500">สำหรับงานทีมช่าง</p>
         </div>
 
         <div className="rounded-xl border border-gray-200 bg-white p-5">

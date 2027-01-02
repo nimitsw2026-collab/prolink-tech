@@ -181,7 +181,7 @@ export function PostJobModal({
                 options={[
                   { value: 'any', label: 'ไม่จำกัด', sublabel: 'ช่างคนเดียว / ทีมช่าง' },
                   { value: 'individual', label: 'ช่างคนเดียว' },
-                  { value: 'team', label: 'ทีมช่าง 2-10 คน' },
+                  { value: 'team', label: 'ทีมช่าง' },
                 ]}
                 className="mt-1.5 w-full rounded-lg border border-gray-300 bg-white px-3.5 py-2.5 text-sm text-gray-900 focus:border-sky-600 focus:outline-none"
               />

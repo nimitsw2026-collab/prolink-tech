@@ -1251,7 +1251,7 @@ export function TechnicianView({
                 >
                   <Users className="h-5 w-5 shrink-0" />
                   <div>
-                    <p className="text-sm font-semibold">ทีมช่าง 2-10 คน</p>
+                    <p className="text-sm font-semibold">ทีมช่าง</p>
                     <p className="text-xs opacity-80">รองรับงานโครงการ อาคาร และโรงงาน</p>
                   </div>
                 </button>
@@ -2149,7 +2149,7 @@ export function TechnicianView({
                           <span aria-hidden="true">·</span>
                           <span>
                             {job.preferredType === 'team'
-                              ? 'ต้องการทีมช่าง 2-10 คน'
+                              ? 'ต้องการทีมช่าง'
                               : job.preferredType === 'individual'
                               ? 'ต้องการช่างคนเดียว'
                               : 'ไม่จำกัดรูปแบบช่าง'}
