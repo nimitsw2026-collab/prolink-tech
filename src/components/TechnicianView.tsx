@@ -1,5 +1,6 @@
 import { ChangeEvent, FormEvent, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Award,
   Camera,
   Check,
   CheckCircle2,
@@ -7,6 +8,7 @@ import {
   Clock,
   ImagePlus,
   LocateFixed,
+  Lock,
   MapPin,
   MessageSquare,
   Pencil,
@@ -29,6 +31,14 @@ import {
   parseServiceAreaToStructured,
 } from '../data/filterData';
 import { CATEGORIES, CATEGORY_MAP, PORTFOLIO_PRESETS } from '../data/seed';
+import {
+  TECHNICIAN_LEVELS,
+  formatCategoryCountLimit,
+  getMaxCategoriesForLevel,
+  getNextLevelMeta,
+  getTechnicianLevelMeta,
+  normalizeTechnicianLevel,
+} from '../data/levels';
 import {
   GeoPoint,
   JobApplication,
@@ -139,6 +149,8 @@ export function TechnicianView({
   const [avatarUrlInput, setAvatarUrlInput] = useState('');
   const [portfolio, setPortfolio] = useState<PortfolioItem[]>([]);
   const [formError, setFormError] = useState('');
+  const [levelLimitMessage, setLevelLimitMessage] = useState('');
+  const [showLevelGuide, setShowLevelGuide] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [isUploadingAvatar, setIsUploadingAvatar] = useState(false);
   const [isUploadingPf, setIsUploadingPf] = useState(false);
@@ -193,6 +205,7 @@ export function TechnicianView({
       setPortfolio([]);
       setEditingPfId(null);
       setFormError('');
+      setLevelLimitMessage('');
       return;
     }
     setName(activeProfile.name);
@@ -239,6 +252,7 @@ export function TechnicianView({
     setPortfolio(Array.isArray(activeProfile.portfolio) ? activeProfile.portfolio : []);
     setEditingPfId(null);
     setFormError('');
+    setLevelLimitMessage('');
   }, [activeProfile, isCreatingNew]);
 
   const activeZoneObj = useMemo(
@@ -287,6 +301,7 @@ export function TechnicianView({
     setServiceRadiusKm(30);
     setLocation(undefined);
     setLocationError('');
+    setLevelLimitMessage('');
     setExperienceYears(2);
     setBio('');
     setAvatarUrl('');
@@ -301,10 +316,36 @@ export function TechnicianView({
     setFormError('');
   };
 
+  const activeLevel = useMemo(
+    () => (isCreatingNew || !activeProfile ? 1 : normalizeTechnicianLevel(activeProfile.level)),
+    [isCreatingNew, activeProfile]
+  );
+  const activeLevelMeta = useMemo(() => getTechnicianLevelMeta(activeLevel), [activeLevel]);
+  const maxAllowedCategories = useMemo(
+    () => getMaxCategoriesForLevel(activeLevel),
+    [activeLevel]
+  );
+  const nextLevelMeta = useMemo(() => getNextLevelMeta(activeLevel), [activeLevel]);
+
   const toggleCategory = (catId: TradeCategory) => {
-    setCategories((prev) =>
-      prev.includes(catId) ? prev.filter((id) => id !== catId) : [...prev, catId]
-    );
+    setFormError('');
+    setCategories((prev) => {
+      if (prev.includes(catId)) {
+        setLevelLimitMessage('');
+        return prev.filter((id) => id !== catId);
+      }
+      if (prev.length >= maxAllowedCategories) {
+        const nextHint = nextLevelMeta
+          ? ` (อัปเกรดเป็น Level ${nextLevelMeta.level} เพื่อรับได้สูงสุด ${nextLevelMeta.limitLabel.replace('รับได้ ', '')})`
+          : '';
+        const msg = `ต้องเพิ่ม Level ระดับช่างก่อนจึงจะเลือกสายงานเพิ่มได้ — ระดับปัจจุบัน ${activeLevelMeta.shortLabel} ${activeLevelMeta.limitLabel}${nextHint}`;
+        setLevelLimitMessage(msg);
+        onNotify?.(msg, 'warning');
+        return prev;
+      }
+      setLevelLimitMessage('');
+      return [...prev, catId];
+    });
   };
 
   const toggleExtraProvince = (provinceName: string) => {
@@ -487,6 +528,12 @@ export function TechnicianView({
     }
     if (categories.length === 0) {
       setFormError('กรุณาเลือกหมวดหมู่ที่รับงานอย่างน้อย 1 สายงาน');
+      return;
+    }
+    if (!isAdmin && categories.length > maxAllowedCategories) {
+      setFormError(
+        `ระดับปัจจุบัน (${activeLevelMeta.shortLabel}) ${activeLevelMeta.limitLabel} กรุณาลดหมวดหมู่ที่เลือกให้เหลือไม่เกิน ${maxAllowedCategories} สายงาน หรือติดต่อแอดมินเพื่อเพิ่ม Level ระดับช่างก่อน`
+      );
       return;
     }
 
@@ -962,34 +1009,125 @@ export function TechnicianView({
               </p>
             </div>
 
-            {/* Categories multi-select */}
-            <div className="mt-5">
-              <p className="text-sm font-semibold text-gray-800">
-                หมวดหมู่ที่รับงาน (เลือกได้มากกว่า 1 สายงาน)
-              </p>
-              <div className="mt-2.5 grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+            {/* Categories multi-select with 5-level limit */}
+            <div className="mt-5 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2.5">
+                <div>
+                  <p className="text-sm font-semibold text-gray-800">
+                    หมวดหมู่ที่รับงาน{' '}
+                    <span className="font-normal text-gray-500">
+                      (เลือกแล้ว{' '}
+                      <strong className="font-semibold text-slate-900 tabular-nums">
+                        {formatCategoryCountLimit(categories.length, activeLevel)}
+                      </strong>
+                      )
+                    </span>
+                  </p>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <span
+                    className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-semibold ${activeLevelMeta.badgeClass}`}
+                  >
+                    <Award className="h-3.5 w-3.5 shrink-0" />
+                    {activeLevelMeta.shortLabel} {activeLevelMeta.name} · {activeLevelMeta.limitLabel}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setShowLevelGuide((prev) => !prev)}
+                    className="text-xs font-semibold text-sky-700 underline-offset-2 hover:text-sky-800 hover:underline"
+                  >
+                    {showLevelGuide ? 'ซ่อนตารางระดับช่าง' : 'ดูสิทธิ์ 5 ระดับ'}
+                  </button>
+                </div>
+              </div>
+
+              {levelLimitMessage && (
+                <div
+                  role="alert"
+                  className="flex items-start gap-2 rounded-xl border border-amber-300 bg-amber-50 px-3.5 py-2.5 text-xs leading-relaxed text-amber-900"
+                >
+                  <Lock className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" />
+                  <div className="min-w-0 flex-1">
+                    <p className="font-semibold">{levelLimitMessage}</p>
+                    <p className="mt-0.5 text-amber-800">
+                      หากต้องการเพิ่มระดับช่าง กรุณาติดต่อผู้ดูแลระบบ (แอดมิน) เพื่อขอปรับ Level
+                    </p>
+                  </div>
+                </div>
+              )}
+
+              {showLevelGuide && (
+                <div className="grid grid-cols-1 gap-2 rounded-xl border border-gray-200 bg-gray-50/80 p-3 sm:grid-cols-2 lg:grid-cols-5">
+                  {TECHNICIAN_LEVELS.map((tier) => {
+                    const isCurrent = tier.level === activeLevel;
+                    return (
+                      <div
+                        key={tier.level}
+                        className={`rounded-xl border p-3 transition-colors ${
+                          isCurrent
+                            ? `${tier.borderClass} ${tier.bgClass} ring-1 ring-inset ring-current/15`
+                            : 'border-gray-200 bg-white'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-1">
+                          <span className={`text-xs font-bold ${tier.accentTextClass}`}>
+                            Level {tier.level}
+                          </span>
+                          {isCurrent && (
+                            <span className="text-[10px] font-semibold text-blue-900">
+                              ระดับปัจจุบัน
+                            </span>
+                          )}
+                        </div>
+                        <p className="mt-0.5 text-xs font-semibold text-slate-900">{tier.name}</p>
+                        <p className="mt-1 text-xs font-bold text-blue-900">{tier.limitLabel}</p>
+                        <p className="mt-1 text-[11px] leading-snug text-gray-500">
+                          {tier.description}
+                        </p>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+
+              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
                 {CATEGORIES.map((cat) => {
                   const checked = categories.includes(cat.id);
+                  const isLockedByLevel = !checked && categories.length >= maxAllowedCategories;
                   return (
                     <label
                       key={cat.id}
-                      className={`flex cursor-pointer items-center gap-2.5 rounded-xl border px-3.5 py-2.5 text-sm transition-colors ${
+                      className={`flex cursor-pointer items-center justify-between gap-2.5 rounded-xl border px-3.5 py-2.5 text-sm transition-colors ${
                         checked
                           ? 'border-sky-600 bg-sky-50 font-semibold text-blue-900'
+                          : isLockedByLevel
+                          ? 'border-gray-200 bg-gray-50 text-gray-400 hover:border-amber-300 hover:bg-amber-50/40'
                           : 'border-gray-200 bg-white text-gray-700 hover:bg-gray-50'
                       }`}
                     >
-                      <input
-                        type="checkbox"
-                        checked={checked}
-                        onChange={() => toggleCategory(cat.id)}
-                        className="h-4 w-4 rounded border-gray-300 text-blue-900 focus:ring-sky-600"
-                      />
-                      <span className="truncate">{cat.label}</span>
+                      <span className="flex min-w-0 items-center gap-2.5">
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={() => toggleCategory(cat.id)}
+                          className="h-4 w-4 rounded border-gray-300 text-blue-900 focus:ring-sky-600"
+                        />
+                        <span className="truncate">{cat.label}</span>
+                      </span>
+                      {isLockedByLevel && (
+                        <Lock className="h-3.5 w-3.5 shrink-0 text-amber-600" aria-hidden="true" />
+                      )}
                     </label>
                   );
                 })}
               </div>
+
+              {!isAdmin && categories.length > maxAllowedCategories && (
+                <p className="text-xs font-medium text-red-600">
+                  * โปรไฟล์นี้มีหมวดหมู่เกินสิทธิ์ {activeLevelMeta.shortLabel} ({activeLevelMeta.limitLabel}) กรุณายกเลิกหมวดหมู่ส่วนเกินหรือติดต่อแอดมินเพื่อเพิ่มระดับช่างก่อนบันทึก
+                </p>
+              )}
             </div>
 
             {/* General Info */}

@@ -34,6 +34,7 @@ import {
   matchesTechnicianArea,
 } from '../data/filterData';
 import { CATEGORIES, CATEGORY_MAP, IMAGE_ASSETS, UPCOMING_CATEGORIES } from '../data/seed';
+import { getTechnicianLevelMeta } from '../data/levels';
 import {
   GeoPoint,
   JobApplication,
@@ -753,23 +754,32 @@ export function CustomerView({
                   </div>
 
                   <div className="flex flex-1 flex-col p-5">
-                    {/* Type & Featured indicator */}
+                    {/* Type, Level & Featured indicator */}
                     <div className="flex items-center justify-between gap-2 text-xs">
-                      <span
-                        className={`inline-flex items-center gap-1.5 font-semibold ${
-                          isTeam ? 'text-blue-900' : 'text-sky-700'
-                        }`}
-                      >
-                        {isTeam ? (
-                          <Users className="h-3.5 w-3.5 shrink-0" />
-                        ) : (
-                          <User className="h-3.5 w-3.5 shrink-0" />
-                        )}
-                        {isTeam ? `ทีมช่าง ${tech.teamSize} คน` : 'ช่างคนเดียว'}
-                      </span>
+                      <div className="flex min-w-0 items-center gap-2">
+                        <span
+                          className={`inline-flex items-center gap-1.5 font-semibold ${
+                            isTeam ? 'text-blue-900' : 'text-sky-700'
+                          }`}
+                        >
+                          {isTeam ? (
+                            <Users className="h-3.5 w-3.5 shrink-0" />
+                          ) : (
+                            <User className="h-3.5 w-3.5 shrink-0" />
+                          )}
+                          {isTeam ? `ทีมช่าง ${tech.teamSize} คน` : 'ช่างคนเดียว'}
+                        </span>
+                        <span
+                          className={`shrink-0 rounded border px-1.5 py-0.5 text-[11px] font-bold leading-none ${
+                            getTechnicianLevelMeta(tech.level).badgeClass
+                          }`}
+                        >
+                          {getTechnicianLevelMeta(tech.level).shortLabel}
+                        </span>
+                      </div>
 
                       {tech.featured && (
-                        <span className="inline-flex items-center gap-1 font-semibold text-amber-700">
+                        <span className="inline-flex shrink-0 items-center gap-1 font-semibold text-amber-700">
                           <Star className="h-3.5 w-3.5 fill-amber-500 text-amber-500" />
                           แนะนำ
                         </span>

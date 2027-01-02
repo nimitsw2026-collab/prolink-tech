@@ -13,7 +13,14 @@ import {
   Users,
 } from 'lucide-react';
 import { CATEGORY_MAP } from '../data/seed';
-import { ApprovalStatus, JobApplication, JobPost, TechnicianProfile } from '../types';
+import { TECHNICIAN_LEVELS, getTechnicianLevelMeta, normalizeTechnicianLevel } from '../data/levels';
+import {
+  ApprovalStatus,
+  JobApplication,
+  JobPost,
+  TechnicianLevel,
+  TechnicianProfile,
+} from '../types';
 import { formatThaiCurrency, formatThaiDate } from '../utils/storage';
 
 interface AdminViewProps {
@@ -21,6 +28,7 @@ interface AdminViewProps {
   jobs: JobPost[];
   applications: JobApplication[];
   onUpdateTechStatus: (id: string, status: ApprovalStatus) => void;
+  onUpdateTechLevel?: (id: string, level: TechnicianLevel) => void;
   onToggleFeatured: (id: string) => void;
   onToggleJobStatus: (id: string) => void;
   onDeleteJob: (id: string) => void;
@@ -44,6 +52,7 @@ export function AdminView({
   jobs,
   applications,
   onUpdateTechStatus,
+  onUpdateTechLevel,
   onToggleFeatured,
   onToggleJobStatus,
   onDeleteJob,
@@ -181,11 +190,12 @@ export function AdminView({
         </div>
 
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[780px] divide-y divide-gray-200 text-left text-sm">
+          <table className="w-full min-w-[880px] divide-y divide-gray-200 text-left text-sm">
             <thead className="bg-gray-50 text-xs font-semibold text-gray-600">
               <tr>
                 <th className="px-5 py-3">ชื่อช่าง / ทีมช่าง</th>
                 <th className="px-4 py-3">รูปแบบ</th>
+                <th className="px-4 py-3">ระดับช่าง</th>
                 <th className="px-4 py-3">สายงานที่รับ</th>
                 <th className="px-4 py-3">สถานะ</th>
                 <th className="px-4 py-3 text-center">แนะนำหน้าแรก</th>
@@ -195,7 +205,7 @@ export function AdminView({
             <tbody className="divide-y divide-gray-200">
               {filteredTechnicians.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="px-5 py-10 text-center text-sm text-gray-500">
+                  <td colSpan={7} className="px-5 py-10 text-center text-sm text-gray-500">
                     ไม่มีรายชื่อช่างในสถานะนี้
                   </td>
                 </tr>
@@ -203,6 +213,8 @@ export function AdminView({
                 filteredTechnicians.map((tech) => {
                   const statusMeta = TECH_STATUS_META[tech.status];
                   const StatusIcon = statusMeta.icon;
+                  const techLevel = normalizeTechnicianLevel(tech.level);
+                  const levelMeta = getTechnicianLevelMeta(techLevel);
 
                   return (
                     <tr key={tech.id} className="transition-colors hover:bg-gray-50/70">
@@ -225,6 +237,30 @@ export function AdminView({
                           )}
                           {tech.type === 'team' ? `ทีม ${tech.teamSize} คน` : 'คนเดียว'}
                         </span>
+                      </td>
+                      <td className="px-4 py-3.5 whitespace-nowrap">
+                        {onUpdateTechLevel ? (
+                          <select
+                            aria-label={`ระดับช่าง ${tech.name}`}
+                            value={techLevel}
+                            onChange={(e) =>
+                              onUpdateTechLevel(tech.id, Number(e.target.value) as TechnicianLevel)
+                            }
+                            className={`rounded-lg border px-2 py-1 text-xs font-semibold focus:border-sky-600 focus:outline-none ${levelMeta.badgeClass}`}
+                          >
+                            {TECHNICIAN_LEVELS.map((tier) => (
+                              <option key={tier.level} value={tier.level}>
+                                {tier.shortLabel} ({tier.maxCategories === Infinity ? 'ไม่จำกัด' : `${tier.maxCategories} สาย`})
+                              </option>
+                            ))}
+                          </select>
+                        ) : (
+                          <span
+                            className={`inline-flex rounded-md border px-2 py-0.5 text-xs font-semibold ${levelMeta.badgeClass}`}
+                          >
+                            {levelMeta.shortLabel}
+                          </span>
+                        )}
                       </td>
                       <td className="px-4 py-3.5 text-xs text-gray-600">
                         {tech.categories.map((cat) => CATEGORY_MAP[cat].shortLabel).join(' · ')}

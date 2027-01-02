@@ -1,6 +1,7 @@
 import { useState } from 'react';
-import { Briefcase, Check, Copy, MapPin, Phone, Star, User, Users, X } from 'lucide-react';
+import { Award, Briefcase, Check, Copy, MapPin, Phone, Star, User, Users, X } from 'lucide-react';
 import { CATEGORY_MAP } from '../data/seed';
+import { getTechnicianLevelMeta } from '../data/levels';
 import { GeoPoint, TechnicianProfile } from '../types';
 import {
   coversNationwide,
@@ -106,6 +107,15 @@ export function TechnicianDetailModal({
                 >
                   {isTeam ? <Users className="h-3.5 w-3.5" /> : <User className="h-3.5 w-3.5" />}
                   {isTeam ? `ทีมช่าง ${technician.teamSize} คน` : 'ช่างคนเดียว'}
+                </span>
+                <span
+                  className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[11px] font-bold leading-none ${
+                    getTechnicianLevelMeta(technician.level).badgeClass
+                  }`}
+                >
+                  <Award className="h-3 w-3 shrink-0" />
+                  {getTechnicianLevelMeta(technician.level).shortLabel}{' '}
+                  {getTechnicianLevelMeta(technician.level).name}
                 </span>
                 {technician.featured && (
                   <>

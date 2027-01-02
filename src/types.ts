@@ -22,6 +22,8 @@ export type TechnicianType = 'individual' | 'team';
 
 export type ApprovalStatus = 'approved' | 'pending' | 'suspended';
 
+export type TechnicianLevel = 1 | 2 | 3 | 4 | 5;
+
 export type JobStatus = 'open' | 'closed';
 
 export type ApplicationStatus = 'pending' | 'accepted' | 'rejected';
@@ -69,6 +71,7 @@ export interface TechnicianProfile {
   avatarUrl?: string;
   portfolio: PortfolioItem[];
   status: ApprovalStatus;
+  level?: TechnicianLevel;
   featured: boolean;
   ownerUid?: string;
   updatedAt: string;

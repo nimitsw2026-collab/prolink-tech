@@ -31,6 +31,7 @@ import {
   GeoPoint,
   JobApplication,
   JobPost,
+  TechnicianLevel,
   TechnicianProfile,
   ToastMessage,
   TradeCategory,
@@ -715,6 +716,7 @@ export default function App() {
       isNew || !existing
         ? {
             ...profileData,
+            level: isAdmin ? profileData.level ?? 1 : 1,
             ownerUid: user.uid,
           }
         : isAdmin
@@ -722,6 +724,7 @@ export default function App() {
             ...editablePayload,
             status: profileData.status,
             featured: profileData.featured,
+            level: profileData.level ?? existing.level ?? 1,
           }
         : editablePayload
     );
@@ -917,6 +920,24 @@ export default function App() {
       } catch (err) {
         console.error('Error updating technician status:', err);
         showToast('ไม่สามารถอัปเดตสถานะช่างได้', 'warning');
+      }
+    });
+  };
+
+  const handleUpdateTechLevel = async (id: string, level: TechnicianLevel) => {
+    if (!isAdmin) return;
+    await runWithLock(`techLevel:${id}`, async () => {
+      try {
+        await updateDoc(doc(db, 'technicians', id), {
+          level,
+          updatedAt: new Date().toISOString(),
+        });
+        showToast(
+          `ปรับระดับช่างเป็น Level ${level} เรียบร้อยแล้ว (${level === 5 ? 'รับได้ไม่จำกัดสายงาน' : `รับได้สูงสุด ${level} สายงาน`})`
+        );
+      } catch (err) {
+        console.error('Error updating technician level:', err);
+        showToast('ไม่สามารถปรับระดับช่างได้', 'warning');
       }
     });
   };
@@ -1230,6 +1251,7 @@ export default function App() {
               jobs={jobs}
               applications={applications}
               onUpdateTechStatus={handleUpdateTechStatus}
+              onUpdateTechLevel={handleUpdateTechLevel}
               onToggleFeatured={handleToggleFeatured}
               onToggleJobStatus={handleToggleJobStatus}
               onDeleteJob={handleDeleteJob}
