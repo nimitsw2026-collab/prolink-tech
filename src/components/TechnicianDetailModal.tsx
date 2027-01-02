@@ -1,8 +1,8 @@
 import { useState } from 'react';
 import { Award, Briefcase, Check, Copy, MapPin, Phone, Star, User, Users, X } from 'lucide-react';
 import { CATEGORY_MAP } from '../data/seed';
-import { getTechnicianLevelMeta } from '../data/levels';
-import { GeoPoint, TechnicianProfile } from '../types';
+import { computeRatingSummary, getTechnicianLevelMeta } from '../data/levels';
+import { GeoPoint, Review, TechnicianProfile } from '../types';
 import {
   coversNationwide,
   formatDistanceKm,
@@ -16,12 +16,14 @@ import { SmartImage } from './SmartImage';
 interface TechnicianDetailModalProps {
   technician: TechnicianProfile | null;
   customerLocation?: GeoPoint | null;
+  reviews?: Review[];
   onClose: () => void;
 }
 
 export function TechnicianDetailModal({
   technician,
   customerLocation = null,
+  reviews = [],
   onClose,
 }: TechnicianDetailModalProps) {
   const [copied, setCopied] = useState(false);
@@ -68,6 +70,10 @@ export function TechnicianDetailModal({
   };
 
   const portfolioList = Array.isArray(technician.portfolio) ? technician.portfolio : [];
+  const techReviews = reviews.filter(
+    (r) => r.direction === 'customer_to_tech' && r.targetTechnicianId === technician.id
+  );
+  const ratingSummary = computeRatingSummary(techReviews);
 
   return (
     <div
@@ -117,6 +123,15 @@ export function TechnicianDetailModal({
                   {getTechnicianLevelMeta(technician.level).shortLabel}{' '}
                   {getTechnicianLevelMeta(technician.level).name}
                 </span>
+                {ratingSummary.count > 0 && (
+                  <span className="inline-flex items-center gap-1 font-semibold text-amber-700 tabular-nums">
+                    <Star className="h-3.5 w-3.5 fill-amber-400 text-amber-400" />
+                    {ratingSummary.average.toFixed(1)}
+                    <span className="font-normal text-gray-500">
+                      ({ratingSummary.count} รีวิว)
+                    </span>
+                  </span>
+                )}
                 {technician.featured && (
                   <>
                     <span aria-hidden="true" className="text-gray-300">
@@ -245,6 +260,84 @@ export function TechnicianDetailModal({
                         ปีที่ดำเนินการ {item.completedYear}
                       </p>
                     </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          {/* Customer Reviews */}
+          <div>
+            <div className="flex flex-wrap items-baseline justify-between gap-2">
+              <h3 className="text-sm font-bold text-gray-900">
+                รีวิวและความคิดเห็นจากลูกค้า
+              </h3>
+              {ratingSummary.count > 0 ? (
+                <span className="inline-flex items-center gap-1 text-xs font-semibold text-amber-700 tabular-nums">
+                  <Star className="h-3.5 w-3.5 fill-amber-400 text-amber-400" />
+                  เฉลี่ย {ratingSummary.average.toFixed(1)} / 5 ({ratingSummary.count} รีวิว)
+                </span>
+              ) : (
+                <span className="text-xs text-gray-500">ยังไม่มีรีวิว</span>
+              )}
+            </div>
+
+            {techReviews.length === 0 ? (
+              <p className="mt-3 rounded-lg bg-gray-50 px-4 py-5 text-center text-sm text-gray-500">
+                ยังไม่มีคะแนนรีวิวจากลูกค้าสำหรับช่างรายนี้
+              </p>
+            ) : (
+              <div className="mt-3 space-y-3">
+                {techReviews.map((review) => (
+                  <div
+                    key={review.id}
+                    className="rounded-xl border border-gray-200 bg-gray-50/60 p-4"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-sm font-semibold text-slate-900">
+                          {review.reviewerName}
+                        </span>
+                        <span className="inline-flex items-center gap-0.5 text-amber-500">
+                          {Array.from({ length: 5 }).map((_, idx) => (
+                            <Star
+                              key={idx}
+                              className={`h-3.5 w-3.5 ${
+                                idx < review.rating
+                                  ? 'fill-amber-400 text-amber-400'
+                                  : 'text-gray-300'
+                              }`}
+                            />
+                          ))}
+                        </span>
+                      </div>
+                      <span className="text-[11px] text-gray-500">
+                        {formatThaiDate(review.createdAt)}
+                      </span>
+                    </div>
+
+                    {review.tags && review.tags.length > 0 && (
+                      <div className="mt-2 flex flex-wrap gap-1.5">
+                        {review.tags.map((tag) => (
+                          <span
+                            key={tag}
+                            className="rounded bg-white px-2 py-0.5 text-[11px] font-medium text-sky-800 border border-sky-100"
+                          >
+                            {tag}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+
+                    {review.comment && (
+                      <p className="mt-2 text-sm leading-relaxed text-gray-700">
+                        {review.comment}
+                      </p>
+                    )}
+
+                    <p className="mt-2 text-[11px] text-gray-400">
+                      จากงาน: {review.jobTitle}
+                    </p>
                   </div>
                 ))}
               </div>

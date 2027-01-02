@@ -16,6 +16,7 @@ import {
   Plus,
   Save,
   Send,
+  Star,
   Trash2,
   Upload,
   User,
@@ -33,9 +34,12 @@ import {
 import { CATEGORIES, CATEGORY_MAP, PORTFOLIO_PRESETS } from '../data/seed';
 import {
   TECHNICIAN_LEVELS,
+  computeRatingSummary,
   formatCategoryCountLimit,
+  getCustomerLevelInfo,
   getMaxCategoriesForLevel,
   getNextLevelMeta,
+  getSuggestedTechnicianLevel,
   getTechnicianLevelMeta,
   normalizeTechnicianLevel,
 } from '../data/levels';
@@ -44,6 +48,7 @@ import {
   JobApplication,
   JobPost,
   PortfolioItem,
+  Review,
   TechnicianProfile,
   TechnicianType,
   TradeCategory,
@@ -77,8 +82,10 @@ interface TechnicianViewProps {
   onSaveProfile: (profile: TechnicianProfile, isNew: boolean) => Promise<SaveResult>;
   jobs: JobPost[];
   applications: JobApplication[];
+  reviews?: Review[];
   onApplyJob: (jobId: string, technician: TechnicianProfile, message: string) => void;
   onWithdrawApplication?: (applicationId: string) => void;
+  onOpenReviewCustomer?: (job: JobPost) => void;
   onNotify?: (text: string, tone?: 'success' | 'info' | 'warning') => void;
   defaultTab?: 'profile' | 'jobs' | 'applied';
   onTabChange?: (tab: 'profile' | 'jobs' | 'applied') => void;
@@ -99,8 +106,10 @@ export function TechnicianView({
   onSaveProfile,
   jobs,
   applications,
+  reviews = [],
   onApplyJob,
   onWithdrawApplication,
+  onOpenReviewCustomer,
   onNotify,
   defaultTab = 'profile',
   onTabChange,
@@ -326,6 +335,52 @@ export function TechnicianView({
     [activeLevel]
   );
   const nextLevelMeta = useMemo(() => getNextLevelMeta(activeLevel), [activeLevel]);
+
+  const activeTechReviews = useMemo(() => {
+    if (!activeProfile || isCreatingNew) return [];
+    return reviews.filter(
+      (r) => r.direction === 'customer_to_tech' && r.targetTechnicianId === activeProfile.id
+    );
+  }, [reviews, activeProfile, isCreatingNew]);
+
+  const activeTechRatingSummary = useMemo(
+    () => computeRatingSummary(activeTechReviews),
+    [activeTechReviews]
+  );
+
+  const suggestedActiveLevel = useMemo(
+    () =>
+      getSuggestedTechnicianLevel(
+        activeTechRatingSummary.count,
+        activeTechRatingSummary.average
+      ),
+    [activeTechRatingSummary]
+  );
+
+  const customerLevelByUid = useMemo(() => {
+    const grouped: Record<string, Review[]> = {};
+    reviews.forEach((r) => {
+      if (r.direction === 'tech_to_customer' && r.targetCustomerUid) {
+        if (!grouped[r.targetCustomerUid]) grouped[r.targetCustomerUid] = [];
+        grouped[r.targetCustomerUid].push(r);
+      }
+    });
+    const map: Record<string, ReturnType<typeof getCustomerLevelInfo>> = {};
+    Object.entries(grouped).forEach(([uid, list]) => {
+      map[uid] = getCustomerLevelInfo(list);
+    });
+    return map;
+  }, [reviews]);
+
+  const customerReviewByJobId = useMemo(() => {
+    const map: Record<string, Review> = {};
+    reviews.forEach((r) => {
+      if (r.direction === 'tech_to_customer') {
+        map[r.jobId] = r;
+      }
+    });
+    return map;
+  }, [reviews]);
 
   const toggleCategory = (catId: TradeCategory) => {
     setFormError('');
@@ -1032,6 +1087,12 @@ export function TechnicianView({
                     <Award className="h-3.5 w-3.5 shrink-0" />
                     {activeLevelMeta.shortLabel} {activeLevelMeta.name} · {activeLevelMeta.limitLabel}
                   </span>
+                  {activeTechRatingSummary.count > 0 && (
+                    <span className="inline-flex items-center gap-1 rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1 text-xs font-semibold text-amber-800 tabular-nums">
+                      <Star className="h-3.5 w-3.5 fill-amber-400 text-amber-400" />
+                      {activeTechRatingSummary.average.toFixed(1)} ({activeTechRatingSummary.count} รีวิว)
+                    </span>
+                  )}
                   <button
                     type="button"
                     onClick={() => setShowLevelGuide((prev) => !prev)}
@@ -1042,6 +1103,34 @@ export function TechnicianView({
                 </div>
               </div>
 
+              {!isCreatingNew && activeProfile && nextLevelMeta && (
+                <div className="rounded-xl border border-sky-100 bg-sky-50/60 px-3.5 py-2.5 text-xs text-slate-700">
+                  {suggestedActiveLevel > activeLevel ? (
+                    <p className="font-semibold text-emerald-800">
+                      คะแนนรีวิวของคุณถึงเกณฑ์ Level {suggestedActiveLevel} แล้ว! (เฉลี่ย{' '}
+                      {activeTechRatingSummary.average.toFixed(1)} จาก{' '}
+                      {activeTechRatingSummary.count} รีวิว) — รอผู้ดูแลระบบตรวจสอบเพื่อเลื่อนระดับ
+                    </p>
+                  ) : (
+                    <p>
+                      เกณฑ์เลื่อนเป็น{' '}
+                      <strong className="font-semibold text-blue-900">
+                        {nextLevelMeta.shortLabel} {nextLevelMeta.name}
+                      </strong>
+                      : {nextLevelMeta.criteriaLabel}
+                      <span className="ml-2 text-gray-500 tabular-nums">
+                        (ปัจจุบัน {activeTechRatingSummary.count}/{nextLevelMeta.minReviews} รีวิว ·
+                        เฉลี่ย{' '}
+                        {activeTechRatingSummary.count > 0
+                          ? activeTechRatingSummary.average.toFixed(1)
+                          : '0.0'}
+                        /{nextLevelMeta.minRating.toFixed(1)})
+                      </span>
+                    </p>
+                  )}
+                </div>
+              )}
+
               {levelLimitMessage && (
                 <div
                   role="alert"
@@ -1051,43 +1140,76 @@ export function TechnicianView({
                   <div className="min-w-0 flex-1">
                     <p className="font-semibold">{levelLimitMessage}</p>
                     <p className="mt-0.5 text-amber-800">
-                      หากต้องการเพิ่มระดับช่าง กรุณาติดต่อผู้ดูแลระบบ (แอดมิน) เพื่อขอปรับ Level
+                      หากต้องการเพิ่มระดับช่าง สะสมคะแนนรีวิวจากลูกค้าให้ถึงเกณฑ์หรือติดต่อแอดมินเพื่อพิจารณาปรับ Level
                     </p>
                   </div>
                 </div>
               )}
 
               {showLevelGuide && (
-                <div className="grid grid-cols-1 gap-2 rounded-xl border border-gray-200 bg-gray-50/80 p-3 sm:grid-cols-2 lg:grid-cols-5">
-                  {TECHNICIAN_LEVELS.map((tier) => {
-                    const isCurrent = tier.level === activeLevel;
-                    return (
-                      <div
-                        key={tier.level}
-                        className={`rounded-xl border p-3 transition-colors ${
-                          isCurrent
-                            ? `${tier.borderClass} ${tier.bgClass} ring-1 ring-inset ring-current/15`
-                            : 'border-gray-200 bg-white'
-                        }`}
-                      >
-                        <div className="flex items-center justify-between gap-1">
-                          <span className={`text-xs font-bold ${tier.accentTextClass}`}>
-                            Level {tier.level}
-                          </span>
-                          {isCurrent && (
-                            <span className="text-[10px] font-semibold text-blue-900">
-                              ระดับปัจจุบัน
+                <div className="space-y-3">
+                  <div className="grid grid-cols-1 gap-2 rounded-xl border border-gray-200 bg-gray-50/80 p-3 sm:grid-cols-2 lg:grid-cols-5">
+                    {TECHNICIAN_LEVELS.map((tier) => {
+                      const isCurrent = tier.level === activeLevel;
+                      return (
+                        <div
+                          key={tier.level}
+                          className={`rounded-xl border p-3 transition-colors ${
+                            isCurrent
+                              ? `${tier.borderClass} ${tier.bgClass} ring-1 ring-inset ring-current/15`
+                              : 'border-gray-200 bg-white'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-1">
+                            <span className={`text-xs font-bold ${tier.accentTextClass}`}>
+                              Level {tier.level}
                             </span>
-                          )}
+                            {isCurrent && (
+                              <span className="text-[10px] font-semibold text-blue-900">
+                                ระดับปัจจุบัน
+                              </span>
+                            )}
+                          </div>
+                          <p className="mt-0.5 text-xs font-semibold text-slate-900">{tier.name}</p>
+                          <p className="mt-1 text-xs font-bold text-blue-900">{tier.limitLabel}</p>
+                          <p className="mt-1 text-[11px] font-medium text-amber-700">
+                            เกณฑ์: {tier.criteriaLabel}
+                          </p>
+                          <p className="mt-1 text-[11px] leading-snug text-gray-500">
+                            {tier.description}
+                          </p>
                         </div>
-                        <p className="mt-0.5 text-xs font-semibold text-slate-900">{tier.name}</p>
-                        <p className="mt-1 text-xs font-bold text-blue-900">{tier.limitLabel}</p>
-                        <p className="mt-1 text-[11px] leading-snug text-gray-500">
-                          {tier.description}
-                        </p>
+                      );
+                    })}
+                  </div>
+
+                  {activeTechReviews.length > 0 && (
+                    <div className="rounded-xl border border-gray-200 bg-white p-3.5">
+                      <p className="text-xs font-bold text-slate-900">
+                        รีวิวล่าสุดจากลูกค้า ({activeTechReviews.length})
+                      </p>
+                      <div className="mt-2.5 space-y-2">
+                        {activeTechReviews.slice(0, 5).map((r) => (
+                          <div
+                            key={r.id}
+                            className="rounded-lg border border-gray-100 bg-gray-50/70 px-3 py-2 text-xs"
+                          >
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <span className="font-semibold text-slate-900">{r.reviewerName}</span>
+                              <span className="inline-flex items-center gap-0.5 font-semibold text-amber-700 tabular-nums">
+                                <Star className="h-3 w-3 fill-amber-400 text-amber-400" />
+                                {r.rating}/5 · {formatThaiDate(r.createdAt)}
+                              </span>
+                            </div>
+                            {r.tags && r.tags.length > 0 && (
+                              <p className="mt-1 text-[11px] text-sky-800">{r.tags.join(' · ')}</p>
+                            )}
+                            {r.comment && <p className="mt-1 text-gray-700">{r.comment}</p>}
+                          </div>
+                        ))}
                       </div>
-                    );
-                  })}
+                    </div>
+                  )}
                 </div>
               )}
 
@@ -1814,18 +1936,34 @@ export function TechnicianView({
                           {job.description}
                         </p>
 
-                        <p className="mt-3 text-xs text-gray-500">
-                          ผู้ว่าจ้าง: {job.customerName}
-                          <span aria-hidden="true" className="mx-2">
-                            ·
+                        <div className="mt-3 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-gray-500">
+                          <span>ผู้ว่าจ้าง: {job.customerName}</span>
+                          {(() => {
+                            const info = job.customerUid
+                              ? customerLevelByUid[job.customerUid] || getCustomerLevelInfo([])
+                              : getCustomerLevelInfo([]);
+                            return (
+                              <span
+                                className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[10px] font-bold leading-none ${info.currentMeta.badgeClass}`}
+                              >
+                                {info.currentMeta.shortLabel}
+                                {info.summary.count > 0 && (
+                                  <span className="inline-flex items-center gap-0.5 tabular-nums text-amber-700">
+                                    <Star className="h-2.5 w-2.5 fill-amber-400 text-amber-400" />
+                                    {info.summary.average.toFixed(1)} ({info.summary.count})
+                                  </span>
+                                )}
+                              </span>
+                            );
+                          })()}
+                          <span aria-hidden="true">·</span>
+                          <span>
+                            ติดต่อ:{' '}
+                            <span className="font-medium tabular-nums">{job.customerPhone}</span>
                           </span>
-                          ติดต่อ:{' '}
-                          <span className="font-medium tabular-nums">{job.customerPhone}</span>
-                          <span aria-hidden="true" className="mx-2">
-                            ·
-                          </span>
+                          <span aria-hidden="true">·</span>
                           <span className="tabular-nums">ผู้สมัครแล้ว {appCount} ราย</span>
-                        </p>
+                        </div>
                       </div>
 
                       <div className="flex shrink-0 flex-row items-center justify-between gap-4 border-t border-gray-100 pt-3 lg:flex-col lg:items-end lg:border-t-0 lg:pt-0">
@@ -2024,8 +2162,29 @@ export function TechnicianView({
                         )}
                       </div>
 
-                      {isPending && onWithdrawApplication && (
-                        <div className="flex shrink-0 lg:items-start">
+                      <div className="flex shrink-0 flex-wrap items-center gap-2 lg:flex-col lg:items-end">
+                        {isAccepted &&
+                          job &&
+                          job.customerUid &&
+                          (customerReviewByJobId[job.id] ? (
+                            <span className="inline-flex items-center gap-1 whitespace-nowrap rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-800 tabular-nums">
+                              <Star className="h-3.5 w-3.5 fill-amber-400 text-amber-400" />
+                              รีวิวลูกค้าแล้ว {customerReviewByJobId[job.id].rating}/5
+                            </span>
+                          ) : (
+                            onOpenReviewCustomer && (
+                              <button
+                                type="button"
+                                onClick={() => onOpenReviewCustomer(job)}
+                                className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg bg-amber-500 px-3.5 py-2 text-xs font-semibold text-white transition-colors hover:bg-amber-600"
+                              >
+                                <Star className="h-3.5 w-3.5 fill-white" />
+                                ให้คะแนนลูกค้า
+                              </button>
+                            )
+                          ))}
+
+                        {isPending && onWithdrawApplication && (
                           <button
                             type="button"
                             onClick={() => setConfirmWithdrawApp(app)}
@@ -2034,8 +2193,8 @@ export function TechnicianView({
                             <Trash2 className="h-3.5 w-3.5" />
                             ยกเลิกการสมัคร
                           </button>
-                        </div>
-                      )}
+                        )}
+                      </div>
                     </div>
                   </article>
                 );

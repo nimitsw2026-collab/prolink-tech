@@ -13,11 +13,18 @@ import {
   Users,
 } from 'lucide-react';
 import { CATEGORY_MAP } from '../data/seed';
-import { TECHNICIAN_LEVELS, getTechnicianLevelMeta, normalizeTechnicianLevel } from '../data/levels';
+import {
+  TECHNICIAN_LEVELS,
+  computeRatingSummary,
+  getSuggestedTechnicianLevel,
+  getTechnicianLevelMeta,
+  normalizeTechnicianLevel,
+} from '../data/levels';
 import {
   ApprovalStatus,
   JobApplication,
   JobPost,
+  Review,
   TechnicianLevel,
   TechnicianProfile,
 } from '../types';
@@ -27,11 +34,13 @@ interface AdminViewProps {
   technicians: TechnicianProfile[];
   jobs: JobPost[];
   applications: JobApplication[];
+  reviews?: Review[];
   onUpdateTechStatus: (id: string, status: ApprovalStatus) => void;
   onUpdateTechLevel?: (id: string, level: TechnicianLevel) => void;
   onToggleFeatured: (id: string) => void;
   onToggleJobStatus: (id: string) => void;
   onDeleteJob: (id: string) => void;
+  onDeleteReview?: (id: string) => void;
   onViewJobApplicants: (job: JobPost) => void;
   onEditJob: (job: JobPost) => void;
   missingNewCategorySampleCount?: number;
@@ -51,19 +60,50 @@ export function AdminView({
   technicians,
   jobs,
   applications,
+  reviews = [],
   onUpdateTechStatus,
   onUpdateTechLevel,
   onToggleFeatured,
   onToggleJobStatus,
   onDeleteJob,
+  onDeleteReview,
   onViewJobApplicants,
   onEditJob,
   missingNewCategorySampleCount = 0,
   onAddSampleNewCategoryTechs,
 }: AdminViewProps) {
   const [statusFilter, setStatusFilter] = useState<'all' | ApprovalStatus>('all');
+  const [reviewDirectionFilter, setReviewDirectionFilter] = useState<
+    'all' | 'customer_to_tech' | 'tech_to_customer'
+  >('all');
   const [confirmDeleteJob, setConfirmDeleteJob] = useState<JobPost | null>(null);
+  const [confirmDeleteReview, setConfirmDeleteReview] = useState<Review | null>(null);
   const [isAddingSamples, setIsAddingSamples] = useState(false);
+
+  const techRatingById = useMemo(() => {
+    const grouped: Record<string, Review[]> = {};
+    reviews.forEach((r) => {
+      if (r.direction === 'customer_to_tech' && r.targetTechnicianId) {
+        if (!grouped[r.targetTechnicianId]) grouped[r.targetTechnicianId] = [];
+        grouped[r.targetTechnicianId].push(r);
+      }
+    });
+    const map: Record<string, { average: number; count: number; suggested: TechnicianLevel }> = {};
+    Object.entries(grouped).forEach(([techId, list]) => {
+      const summary = computeRatingSummary(list);
+      map[techId] = {
+        average: summary.average,
+        count: summary.count,
+        suggested: getSuggestedTechnicianLevel(summary.count, summary.average),
+      };
+    });
+    return map;
+  }, [reviews]);
+
+  const filteredReviews = useMemo(() => {
+    if (reviewDirectionFilter === 'all') return reviews;
+    return reviews.filter((r) => r.direction === reviewDirectionFilter);
+  }, [reviews, reviewDirectionFilter]);
 
   const stats = useMemo(() => {
     const totalTechs = technicians.length;
@@ -240,20 +280,54 @@ export function AdminView({
                       </td>
                       <td className="px-4 py-3.5 whitespace-nowrap">
                         {onUpdateTechLevel ? (
-                          <select
-                            aria-label={`ระดับช่าง ${tech.name}`}
-                            value={techLevel}
-                            onChange={(e) =>
-                              onUpdateTechLevel(tech.id, Number(e.target.value) as TechnicianLevel)
-                            }
-                            className={`rounded-lg border px-2 py-1 text-xs font-semibold focus:border-sky-600 focus:outline-none ${levelMeta.badgeClass}`}
-                          >
-                            {TECHNICIAN_LEVELS.map((tier) => (
-                              <option key={tier.level} value={tier.level}>
-                                {tier.shortLabel} ({tier.maxCategories === Infinity ? 'ไม่จำกัด' : `${tier.maxCategories} สาย`})
-                              </option>
-                            ))}
-                          </select>
+                          <div className="flex flex-col items-start gap-1">
+                            <select
+                              aria-label={`ระดับช่าง ${tech.name}`}
+                              value={techLevel}
+                              onChange={(e) =>
+                                onUpdateTechLevel(
+                                  tech.id,
+                                  Number(e.target.value) as TechnicianLevel
+                                )
+                              }
+                              className={`rounded-lg border px-2 py-1 text-xs font-semibold focus:border-sky-600 focus:outline-none ${levelMeta.badgeClass}`}
+                            >
+                              {TECHNICIAN_LEVELS.map((tier) => (
+                                <option key={tier.level} value={tier.level}>
+                                  {tier.shortLabel} (
+                                  {tier.maxCategories === Infinity
+                                    ? 'ไม่จำกัด'
+                                    : `${tier.maxCategories} สาย`}
+                                  )
+                                </option>
+                              ))}
+                            </select>
+                            {techRatingById[tech.id] ? (
+                              <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                                <span className="inline-flex items-center gap-0.5 font-semibold text-amber-700 tabular-nums">
+                                  <Star className="h-3 w-3 fill-amber-400 text-amber-400" />
+                                  {techRatingById[tech.id].average.toFixed(1)} (
+                                  {techRatingById[tech.id].count})
+                                </span>
+                                {techRatingById[tech.id].suggested > techLevel && (
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      onUpdateTechLevel(
+                                        tech.id,
+                                        techRatingById[tech.id].suggested
+                                      )
+                                    }
+                                    className="rounded border border-emerald-300 bg-emerald-50 px-1.5 py-0.5 text-[10px] font-bold text-emerald-800 transition-colors hover:bg-emerald-100"
+                                  >
+                                    แนะนำ Lv.{techRatingById[tech.id].suggested}
+                                  </button>
+                                )}
+                              </div>
+                            ) : (
+                              <span className="text-[11px] text-gray-400">ยังไม่มีรีวิว</span>
+                            )}
+                          </div>
                         ) : (
                           <span
                             className={`inline-flex rounded-md border px-2 py-0.5 text-xs font-semibold ${levelMeta.badgeClass}`}
@@ -439,6 +513,135 @@ export function AdminView({
         </div>
       </section>
 
+      {/* Reviews Moderation Table */}
+      <section className="mt-8 overflow-hidden rounded-xl border border-gray-200 bg-white">
+        <div className="flex flex-col gap-3 border-b border-gray-200 px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <h2 className="text-lg font-bold text-slate-900">
+              ตารางจัดการรีวิวและความคิดเห็น ({reviews.length})
+            </h2>
+            <p className="text-xs text-gray-500">
+              ตรวจสอบคะแนนและความคิดเห็นทั้งจากลูกค้าและช่าง เพื่อพิจารณาเลื่อนระดับหรือลบข้อความที่ไม่เหมาะสม
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-1 rounded-lg bg-gray-100 p-1">
+            {(
+              [
+                { id: 'all', label: 'ทั้งหมด' },
+                { id: 'customer_to_tech', label: 'ลูกค้า → ช่าง' },
+                { id: 'tech_to_customer', label: 'ช่าง → ลูกค้า' },
+              ] as const
+            ).map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                onClick={() => setReviewDirectionFilter(opt.id)}
+                className={`rounded-md px-2.5 py-1 text-xs font-medium transition-colors whitespace-nowrap ${
+                  reviewDirectionFilter === opt.id
+                    ? 'bg-white text-blue-900 shadow-xs'
+                    : 'text-gray-600 hover:text-gray-900'
+                }`}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[780px] divide-y divide-gray-200 text-left text-sm">
+            <thead className="bg-gray-50 text-xs font-semibold text-gray-600">
+              <tr>
+                <th className="px-5 py-3">ทิศทาง</th>
+                <th className="px-4 py-3">ผู้รีวิว → ผู้รับรีวิว</th>
+                <th className="px-4 py-3">คะแนน</th>
+                <th className="px-4 py-3">จุดเด่น / ความคิดเห็น</th>
+                <th className="px-4 py-3">วันที่</th>
+                {onDeleteReview && <th className="px-5 py-3 text-right">การจัดการ</th>}
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-gray-200">
+              {filteredReviews.length === 0 ? (
+                <tr>
+                  <td
+                    colSpan={onDeleteReview ? 6 : 5}
+                    className="px-5 py-10 text-center text-sm text-gray-500"
+                  >
+                    ยังไม่มีรายการรีวิวในหมวดนี้
+                  </td>
+                </tr>
+              ) : (
+                filteredReviews.map((review) => {
+                  const isCustomerToTech = review.direction === 'customer_to_tech';
+                  return (
+                    <tr key={review.id} className="transition-colors hover:bg-gray-50/70">
+                      <td className="px-5 py-3.5 whitespace-nowrap">
+                        <span
+                          className={`inline-flex rounded-md border px-2 py-0.5 text-xs font-semibold ${
+                            isCustomerToTech
+                              ? 'border-sky-200 bg-sky-50 text-sky-800'
+                              : 'border-indigo-200 bg-indigo-50 text-indigo-800'
+                          }`}
+                        >
+                          {isCustomerToTech ? 'ลูกค้า → ช่าง' : 'ช่าง → ลูกค้า'}
+                        </span>
+                      </td>
+                      <td className="px-4 py-3.5">
+                        <p className="text-xs font-semibold text-slate-900">
+                          {review.reviewerName} →{' '}
+                          <span className="text-blue-900">{review.targetName}</span>
+                        </p>
+                        <p className="mt-0.5 text-[11px] text-gray-500">
+                          งาน: {review.jobTitle}
+                        </p>
+                      </td>
+                      <td className="px-4 py-3.5 whitespace-nowrap">
+                        <span className="inline-flex items-center gap-1 text-xs font-bold text-amber-700 tabular-nums">
+                          <Star className="h-3.5 w-3.5 fill-amber-400 text-amber-400" />
+                          {review.rating}/5
+                        </span>
+                      </td>
+                      <td className="px-4 py-3.5 max-w-xs">
+                        {review.tags && review.tags.length > 0 && (
+                          <div className="mb-1 flex flex-wrap gap-1">
+                            {review.tags.map((tag) => (
+                              <span
+                                key={tag}
+                                className="rounded bg-gray-100 px-1.5 py-0.5 text-[10px] font-medium text-gray-700"
+                              >
+                                {tag}
+                              </span>
+                            ))}
+                          </div>
+                        )}
+                        {review.comment && (
+                          <p className="text-xs leading-relaxed text-gray-700">{review.comment}</p>
+                        )}
+                      </td>
+                      <td className="px-4 py-3.5 text-xs text-gray-500 whitespace-nowrap">
+                        {formatThaiDate(review.createdAt)}
+                      </td>
+                      {onDeleteReview && (
+                        <td className="px-5 py-3.5 text-right whitespace-nowrap">
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeleteReview(review)}
+                            className="inline-flex items-center gap-1 rounded-md border border-red-300 bg-white px-2.5 py-1 text-xs font-semibold text-red-700 transition-colors hover:bg-red-50"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                            ลบ
+                          </button>
+                        </td>
+                      )}
+                    </tr>
+                  );
+                })
+              )}
+            </tbody>
+          </table>
+        </div>
+      </section>
+
       {/* Confirm Delete Job Modal */}
       {confirmDeleteJob && (
         <div
@@ -477,6 +680,44 @@ export function AdminView({
         </div>
       )}
 
+      {/* Confirm Delete Review Modal */}
+      {confirmDeleteReview && onDeleteReview && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-xs"
+          role="dialog"
+          aria-modal="true"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setConfirmDeleteReview(null);
+          }}
+        >
+          <div className="w-full max-w-md rounded-xl bg-white p-6 shadow-xl">
+            <h3 className="text-lg font-bold text-slate-900">ยืนยันการลบรีวิว</h3>
+            <p className="mt-2 text-sm text-gray-600">
+              คุณต้องการลบรีวิวจาก &ldquo;{confirmDeleteReview.reviewerName}&rdquo; ถึง &ldquo;
+              {confirmDeleteReview.targetName}&rdquo; ({confirmDeleteReview.rating} ดาว) ออกจากระบบหรือไม่?
+            </p>
+            <div className="mt-6 flex justify-end gap-3">
+              <button
+                type="button"
+                onClick={() => setConfirmDeleteReview(null)}
+                className="rounded-lg border border-gray-300 px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50"
+              >
+                ยกเลิก
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  onDeleteReview(confirmDeleteReview.id);
+                  setConfirmDeleteReview(null);
+                }}
+                className="rounded-lg bg-red-600 px-4 py-2 text-sm font-semibold text-white hover:bg-red-700"
+              >
+                ยืนยันลบรีวิว
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

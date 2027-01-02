@@ -112,6 +112,25 @@ export interface JobApplication {
   createdAt: string;
 }
 
+export type ReviewDirection = 'customer_to_tech' | 'tech_to_customer';
+
+export interface Review {
+  id: string;
+  jobId: string;
+  jobTitle: string;
+  direction: ReviewDirection;
+  reviewerUid: string;
+  reviewerName: string;
+  targetType: 'technician' | 'customer';
+  targetTechnicianId?: string;
+  targetCustomerUid?: string;
+  targetName: string;
+  rating: 1 | 2 | 3 | 4 | 5;
+  comment: string;
+  tags?: string[];
+  createdAt: string;
+}
+
 export interface ToastMessage {
   id: string;
   text: string;

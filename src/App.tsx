@@ -31,12 +31,15 @@ import {
   GeoPoint,
   JobApplication,
   JobPost,
+  Review,
+  ReviewDirection,
   TechnicianLevel,
   TechnicianProfile,
   ToastMessage,
   TradeCategory,
   UserRole,
 } from './types';
+import type { ReviewModalTarget } from './components/ReviewModal';
 
 // Code-split secondary views and modals to keep initial homepage bundle lean
 const AdminView = lazy(() =>
@@ -56,6 +59,9 @@ const JobApplicantsModal = lazy(() =>
 );
 const TechnicianDetailModal = lazy(() =>
   import('./components/TechnicianDetailModal').then((m) => ({ default: m.TechnicianDetailModal }))
+);
+const ReviewModal = lazy(() =>
+  import('./components/ReviewModal').then((m) => ({ default: m.ReviewModal }))
 );
 
 const SAMPLES_PERSISTED_KEY = 'prolink_new_category_samples_persisted';
@@ -105,6 +111,7 @@ export default function App() {
   const [technicians, setTechnicians] = useState<TechnicianProfile[]>([]);
   const [jobs, setJobs] = useState<JobPost[]>([]);
   const [applications, setApplications] = useState<JobApplication[]>([]);
+  const [reviews, setReviews] = useState<Review[]>([]);
   const [activeTechId, setActiveTechId] = useState<string>('');
   const [loadingMap, setLoadingMap] = useState({
     technicians: true,
@@ -174,6 +181,7 @@ export default function App() {
   const [editingJob, setEditingJob] = useState<JobPost | null>(null);
   const [selectedJobIdForApplicants, setSelectedJobIdForApplicants] = useState<string | null>(null);
   const [viewingTech, setViewingTech] = useState<TechnicianProfile | null>(null);
+  const [reviewModalTarget, setReviewModalTarget] = useState<ReviewModalTarget | null>(null);
   const [toast, setToast] = useState<ToastMessage | null>(null);
 
   const handleChangeCustomerLocation = (loc: GeoPoint | null) => {
@@ -311,9 +319,32 @@ export default function App() {
       (err) => handleListenError('jobs', err)
     );
 
+    const unsubReviews = onSnapshot(
+      collection(db, 'reviews'),
+      (snapshot) => {
+        const rows = snapshot.docs.map((docSnap) => {
+          const data = docSnap.data() as Omit<Review, 'id'>;
+          return { ...data, id: docSnap.id };
+        });
+        setReviews(sortByDateDesc(rows));
+      },
+      (err) => {
+        const code =
+          typeof err === 'object' && err !== null && 'code' in err
+            ? String((err as { code: unknown }).code)
+            : '';
+        // Ignore permission-denied gracefully if Firestore rules for "reviews" are not yet published
+        if (code !== 'permission-denied') {
+          console.error('Firestore reviews listener error:', err);
+        }
+        setReviews([]);
+      }
+    );
+
     return () => {
       unsubTechnicians();
       unsubJobs();
+      unsubReviews();
     };
   }, []);
 
@@ -1035,6 +1066,146 @@ export default function App() {
     });
   };
 
+  const handleOpenReviewTechnician = (job: JobPost) => {
+    if (!user) {
+      openAuthPrompt('กรุณาเข้าสู่ระบบก่อนให้คะแนนและรีวิวช่าง', null);
+      return;
+    }
+    if (!job.selectedTechnicianId || !job.selectedTechnicianName) {
+      showToast('กรุณาเลือกช่างสำหรับงานนี้ก่อนทำการรีวิว', 'info');
+      return;
+    }
+    if (!isAdmin && job.customerUid !== user.uid) {
+      showToast('คุณสามารถให้คะแนนได้เฉพาะงานที่คุณเป็นผู้ประกาศเท่านั้น', 'warning');
+      return;
+    }
+    const reviewId = `${job.id}_customer_to_tech`;
+    if (reviews.some((r) => r.id === reviewId)) {
+      showToast('คุณได้รีวิวช่างสำหรับงานนี้ไปแล้ว', 'info');
+      return;
+    }
+    setReviewModalTarget({
+      jobId: job.id,
+      jobTitle: job.title,
+      direction: 'customer_to_tech',
+      targetName: job.selectedTechnicianName,
+      targetTechnicianId: job.selectedTechnicianId,
+    });
+  };
+
+  const handleOpenReviewCustomer = (job: JobPost) => {
+    if (!user) {
+      openAuthPrompt('กรุณาเข้าสู่ระบบก่อนให้คะแนนและรีวิวลูกค้า', null);
+      return;
+    }
+    if (!job.customerUid) {
+      showToast('ไม่พบข้อมูลบัญชีลูกค้าสำหรับงานนี้', 'warning');
+      return;
+    }
+    const reviewId = `${job.id}_tech_to_customer`;
+    if (reviews.some((r) => r.id === reviewId)) {
+      showToast('คุณได้รีวิวลูกค้าสำหรับงานนี้ไปแล้ว', 'info');
+      return;
+    }
+    setReviewModalTarget({
+      jobId: job.id,
+      jobTitle: job.title,
+      direction: 'tech_to_customer',
+      targetName: job.customerName,
+      targetCustomerUid: job.customerUid,
+    });
+  };
+
+  const handleSubmitReview = async (payload: {
+    jobId: string;
+    jobTitle: string;
+    direction: ReviewDirection;
+    targetName: string;
+    targetTechnicianId?: string;
+    targetCustomerUid?: string;
+    rating: 1 | 2 | 3 | 4 | 5;
+    tags: string[];
+    comment: string;
+  }): Promise<boolean> => {
+    if (!user) {
+      openAuthPrompt('กรุณาเข้าสู่ระบบก่อนส่งคะแนนรีวิว', null);
+      return false;
+    }
+    const reviewId = `${payload.jobId}_${payload.direction}`;
+    if (reviews.some((r) => r.id === reviewId)) {
+      showToast('มีการรีวิวฝั่งนี้สำหรับงานนี้ไปแล้ว', 'info');
+      return false;
+    }
+
+    const result = await runWithLock(`review:${reviewId}`, async () => {
+      try {
+        const myTech =
+          payload.direction === 'tech_to_customer'
+            ? technicians.find((t) => t.id === activeTechId) ||
+              technicians.find((t) => t.ownerUid === user.uid)
+            : undefined;
+        const reviewerName =
+          payload.direction === 'tech_to_customer'
+            ? myTech?.name || user.displayName || user.email?.split('@')[0] || 'ช่างในระบบ'
+            : user.displayName || user.email?.split('@')[0] || 'ผู้ว่าจ้าง';
+
+        const docData = stripUndefined({
+          jobId: payload.jobId,
+          jobTitle: payload.jobTitle,
+          direction: payload.direction,
+          reviewerUid: user.uid,
+          reviewerName,
+          targetType: payload.direction === 'customer_to_tech' ? 'technician' : 'customer',
+          targetTechnicianId: payload.targetTechnicianId,
+          targetCustomerUid: payload.targetCustomerUid,
+          targetName: payload.targetName,
+          rating: payload.rating,
+          tags: payload.tags,
+          comment: payload.comment,
+          createdAt: new Date().toISOString(),
+        });
+
+        await setDoc(doc(db, 'reviews', reviewId), docData);
+        showToast(
+          payload.direction === 'customer_to_tech'
+            ? `ขอบคุณสำหรับการให้คะแนน "${payload.targetName}" (${payload.rating} ดาว)`
+            : `ขอบคุณสำหรับการให้คะแนนลูกค้า "${payload.targetName}" (${payload.rating} ดาว)`
+        );
+        return true;
+      } catch (err) {
+        console.error('Error submitting review:', err);
+        const code =
+          typeof err === 'object' && err !== null && 'code' in err
+            ? String((err as { code: unknown }).code)
+            : '';
+        if (code === 'permission-denied') {
+          showToast(
+            'ยังไม่มีสิทธิ์บันทึกรีวิว (permission-denied) กรุณาเพิ่มและ Publish Firestore Rules สำหรับ collection "reviews"',
+            'warning'
+          );
+        } else {
+          showToast('ไม่สามารถบันทึกคะแนนรีวิวได้ กรุณาลองใหม่อีกครั้ง', 'warning');
+        }
+        return false;
+      }
+    });
+
+    return Boolean(result);
+  };
+
+  const handleDeleteReview = async (reviewId: string) => {
+    if (!isAdmin) return;
+    await runWithLock(`deleteReview:${reviewId}`, async () => {
+      try {
+        await deleteDoc(doc(db, 'reviews', reviewId));
+        showToast('ลบรีวิวออกจากระบบเรียบร้อยแล้ว', 'warning');
+      } catch (err) {
+        console.error('Error deleting review:', err);
+        showToast('ไม่สามารถลบรีวิวได้ กรุณาตรวจสอบสิทธิ์ Firestore Rules', 'warning');
+      }
+    });
+  };
+
   const missingNewCategorySamples = NEW_CATEGORY_SAMPLE_TECHNICIANS.filter(
     (sample) => !technicians.some((existing) => existing.id === sample.id)
   );
@@ -1167,6 +1338,7 @@ export default function App() {
             technicians={customerTechnicians}
             jobs={jobs}
             applications={applications}
+            reviews={reviews}
             selectedCategory={selectedCategory}
             currentUserUid={user?.uid}
             isAdmin={isAdmin}
@@ -1180,6 +1352,7 @@ export default function App() {
             onEditJob={handleRequestEditJob}
             onToggleJobStatus={handleToggleJobStatus}
             onDeleteJob={handleDeleteJob}
+            onOpenReviewTechnician={handleOpenReviewTechnician}
           />
         )}
 
@@ -1203,8 +1376,10 @@ export default function App() {
                 onSaveProfile={handleSaveProfile}
                 jobs={jobs}
                 applications={applications}
+                reviews={reviews}
                 onApplyJob={handleApplyJob}
                 onWithdrawApplication={handleWithdrawApplication}
+                onOpenReviewCustomer={handleOpenReviewCustomer}
                 onNotify={showToast}
                 defaultTab={techDefaultTab}
                 onTabChange={setTechDefaultTab}
@@ -1250,11 +1425,13 @@ export default function App() {
               technicians={technicians}
               jobs={jobs}
               applications={applications}
+              reviews={reviews}
               onUpdateTechStatus={handleUpdateTechStatus}
               onUpdateTechLevel={handleUpdateTechLevel}
               onToggleFeatured={handleToggleFeatured}
               onToggleJobStatus={handleToggleJobStatus}
               onDeleteJob={handleDeleteJob}
+              onDeleteReview={handleDeleteReview}
               onViewJobApplicants={(job) => setSelectedJobIdForApplicants(job.id)}
               onEditJob={handleRequestEditJob}
               missingNewCategorySampleCount={missingNewCategorySamples.length}
@@ -1305,7 +1482,16 @@ export default function App() {
           <TechnicianDetailModal
             technician={viewingTech}
             customerLocation={customerLocation}
+            reviews={reviews}
             onClose={() => setViewingTech(null)}
+          />
+        )}
+
+        {reviewModalTarget && (
+          <ReviewModal
+            target={reviewModalTarget}
+            onClose={() => setReviewModalTarget(null)}
+            onSubmit={handleSubmitReview}
           />
         )}
 

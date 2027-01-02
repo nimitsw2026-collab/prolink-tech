@@ -34,11 +34,16 @@ import {
   matchesTechnicianArea,
 } from '../data/filterData';
 import { CATEGORIES, CATEGORY_MAP, IMAGE_ASSETS, UPCOMING_CATEGORIES } from '../data/seed';
-import { getTechnicianLevelMeta } from '../data/levels';
+import {
+  computeRatingSummary,
+  getCustomerLevelInfo,
+  getTechnicianLevelMeta,
+} from '../data/levels';
 import {
   GeoPoint,
   JobApplication,
   JobPost,
+  Review,
   TechnicianProfile,
   TradeCategory,
 } from '../types';
@@ -57,6 +62,7 @@ interface CustomerViewProps {
   technicians: TechnicianProfile[];
   jobs: JobPost[];
   applications: JobApplication[];
+  reviews?: Review[];
   selectedCategory: 'all' | TradeCategory;
   currentUserUid?: string;
   isAdmin?: boolean;
@@ -70,12 +76,14 @@ interface CustomerViewProps {
   onEditJob?: (job: JobPost) => void;
   onToggleJobStatus?: (jobId: string) => void;
   onDeleteJob?: (jobId: string) => void;
+  onOpenReviewTechnician?: (job: JobPost) => void;
 }
 
 export function CustomerView({
   technicians,
   jobs,
   applications,
+  reviews = [],
   selectedCategory,
   currentUserUid,
   isAdmin = false,
@@ -89,6 +97,7 @@ export function CustomerView({
   onEditJob,
   onToggleJobStatus,
   onDeleteJob,
+  onOpenReviewTechnician,
 }: CustomerViewProps) {
   const [searchInput, setSearchInput] = useState('');
   const [appliedQuery, setAppliedQuery] = useState('');
@@ -101,6 +110,41 @@ export function CustomerView({
   const [maxDistanceFilterKm, setMaxDistanceFilterKm] = useState<number>(0);
   const [onlyWithinTechRadius, setOnlyWithinTechRadius] = useState(false);
   const [confirmDeleteJob, setConfirmDeleteJob] = useState<JobPost | null>(null);
+
+  const techRatingById = useMemo(() => {
+    const grouped: Record<string, Review[]> = {};
+    reviews.forEach((r) => {
+      if (r.direction === 'customer_to_tech' && r.targetTechnicianId) {
+        if (!grouped[r.targetTechnicianId]) grouped[r.targetTechnicianId] = [];
+        grouped[r.targetTechnicianId].push(r);
+      }
+    });
+    const map: Record<string, { average: number; count: number }> = {};
+    Object.entries(grouped).forEach(([techId, list]) => {
+      const summary = computeRatingSummary(list);
+      map[techId] = { average: summary.average, count: summary.count };
+    });
+    return map;
+  }, [reviews]);
+
+  const myCustomerLevelInfo = useMemo(() => {
+    const mine = currentUserUid
+      ? reviews.filter(
+          (r) => r.direction === 'tech_to_customer' && r.targetCustomerUid === currentUserUid
+        )
+      : [];
+    return getCustomerLevelInfo(mine);
+  }, [reviews, currentUserUid]);
+
+  const reviewByJobId = useMemo(() => {
+    const map: Record<string, Review> = {};
+    reviews.forEach((r) => {
+      if (r.direction === 'customer_to_tech') {
+        map[r.jobId] = r;
+      }
+    });
+    return map;
+  }, [reviews]);
 
   // Sync parent main category when a sub-category is chosen from outside (e.g. Footer)
   useEffect(() => {
@@ -776,6 +820,15 @@ export function CustomerView({
                         >
                           {getTechnicianLevelMeta(tech.level).shortLabel}
                         </span>
+                        {techRatingById[tech.id] && (
+                          <span className="inline-flex shrink-0 items-center gap-0.5 text-[11px] font-semibold text-amber-700 tabular-nums">
+                            <Star className="h-3 w-3 fill-amber-400 text-amber-400" />
+                            {techRatingById[tech.id].average.toFixed(1)}
+                            <span className="font-normal text-gray-500">
+                              ({techRatingById[tech.id].count})
+                            </span>
+                          </span>
+                        )}
                       </div>
 
                       {tech.featured && (
@@ -866,11 +919,32 @@ export function CustomerView({
         <section className="mx-auto max-w-7xl px-4 pt-14 sm:px-6 lg:px-8">
           <div className="flex flex-col gap-3 border-b border-gray-200 pb-4 sm:flex-row sm:items-end sm:justify-between">
             <div>
-              <h2 className="text-2xl font-bold text-slate-900">
-                งานที่ฉันประกาศ ({myJobs.length})
-              </h2>
+              <div className="flex flex-wrap items-center gap-2.5">
+                <h2 className="text-2xl font-bold text-slate-900">
+                  งานที่ฉันประกาศ ({myJobs.length})
+                </h2>
+                <span
+                  className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-0.5 text-xs font-semibold ${myCustomerLevelInfo.currentMeta.badgeClass}`}
+                >
+                  {myCustomerLevelInfo.currentMeta.shortLabel}{' '}
+                  {myCustomerLevelInfo.currentMeta.name}
+                  {myCustomerLevelInfo.summary.count > 0 && (
+                    <span className="ml-1 inline-flex items-center gap-0.5 tabular-nums text-amber-700">
+                      <Star className="h-3 w-3 fill-amber-400 text-amber-400" />
+                      {myCustomerLevelInfo.summary.average.toFixed(1)} (
+                      {myCustomerLevelInfo.summary.count})
+                    </span>
+                  )}
+                </span>
+              </div>
               <p className="mt-1 text-sm text-gray-600">
-                ตรวจสอบรายชื่อช่างที่เข้ามาสมัคร เลือกทีมช่าง แก้ไขรายละเอียด หรือปิดรับสมัครได้ด้วยตนเอง
+                ตรวจสอบรายชื่อช่างที่เข้ามาสมัคร เลือกทีมช่าง แก้ไขรายละเอียด หรือให้คะแนนรีวิวช่างหลังงานเสร็จ
+                {myCustomerLevelInfo.nextMeta && (
+                  <span className="ml-1 text-gray-500">
+                    · เป้าหมาย {myCustomerLevelInfo.nextMeta.shortLabel}:{' '}
+                    {myCustomerLevelInfo.nextMeta.criteriaLabel}
+                  </span>
+                )}
               </p>
             </div>
             <button
@@ -956,6 +1030,25 @@ export function CustomerView({
                     </div>
 
                     <div className="flex flex-wrap items-center gap-2 border-t border-gray-100 pt-3 lg:shrink-0 lg:border-t-0 lg:pt-0">
+                      {hasSelection &&
+                        (reviewByJobId[job.id] ? (
+                          <span className="inline-flex items-center gap-1 whitespace-nowrap rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-800 tabular-nums">
+                            <Star className="h-3.5 w-3.5 fill-amber-400 text-amber-400" />
+                            รีวิวแล้ว {reviewByJobId[job.id].rating}/5
+                          </span>
+                        ) : (
+                          onOpenReviewTechnician &&
+                          job.selectedTechnicianId && (
+                            <button
+                              type="button"
+                              onClick={() => onOpenReviewTechnician(job)}
+                              className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg bg-amber-500 px-3.5 py-2 text-xs font-semibold text-white transition-colors hover:bg-amber-600"
+                            >
+                              <Star className="h-3.5 w-3.5 fill-white" />
+                              ให้คะแนนช่าง
+                            </button>
+                          )
+                        ))}
                       {onViewJobApplicants && (
                         <button
                           type="button"
