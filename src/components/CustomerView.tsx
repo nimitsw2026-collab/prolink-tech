@@ -16,6 +16,7 @@ import {
   Plus,
   RotateCcw,
   Search,
+  ShieldCheck,
   Sofa,
   Square,
   Star,
@@ -41,6 +42,7 @@ import {
   getTechnicianLevelMeta,
 } from '../data/levels';
 import {
+  EscrowPayment,
   GeoPoint,
   JobApplication,
   JobPost,
@@ -48,6 +50,7 @@ import {
   TechnicianProfile,
   TradeCategory,
 } from '../types';
+import { ESCROW_STATUS_META } from '../utils/escrow';
 import {
   CUSTOMER_RADIUS_FILTER_OPTIONS,
   coversNationwide,
@@ -79,6 +82,8 @@ interface CustomerViewProps {
   onToggleJobStatus?: (jobId: string) => void;
   onDeleteJob?: (jobId: string) => void;
   onOpenReviewTechnician?: (job: JobPost) => void;
+  escrowPayments?: EscrowPayment[];
+  onOpenEscrow?: (job: JobPost) => void;
   totalViews?: number | null;
   onTrackSearch?: (params: {
     category: 'all' | TradeCategory;
@@ -107,6 +112,8 @@ export function CustomerView({
   onToggleJobStatus,
   onDeleteJob,
   onOpenReviewTechnician,
+  escrowPayments = [],
+  onOpenEscrow,
   totalViews = null,
   onTrackSearch,
   onTrackNearbyClick,
@@ -1054,9 +1061,50 @@ export function CustomerView({
                           {appCount} ราย
                         </span>
                       </p>
+                      {hasSelection &&
+                        (() => {
+                          const escrow = escrowPayments.find((e) => e.jobId === job.id);
+                          if (!escrow) return null;
+                          const meta = ESCROW_STATUS_META[escrow.status];
+                          return (
+                            <div className="mt-2 flex flex-wrap items-center gap-2 text-xs">
+                              <span
+                                className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 font-semibold ${meta.badgeClass}`}
+                              >
+                                <ShieldCheck className="h-3.5 w-3.5" />
+                                {meta.shortLabel}
+                              </span>
+                              <span className="text-gray-500 tabular-nums">
+                                70% ({formatThaiCurrency(escrow.firstTrancheAmount)}) / 30% (
+                                {formatThaiCurrency(escrow.secondTrancheAmount)})
+                              </span>
+                            </div>
+                          );
+                        })()}
                     </div>
 
                     <div className="flex flex-wrap items-center gap-2 border-t border-gray-100 pt-3 lg:shrink-0 lg:border-t-0 lg:pt-0">
+                      {hasSelection && onOpenEscrow && (() => {
+                        const escrow = escrowPayments.find((e) => e.jobId === job.id);
+                        return (
+                          <button
+                            type="button"
+                            onClick={() => onOpenEscrow(job)}
+                            className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg px-3.5 py-2 text-xs font-semibold transition-colors ${
+                              escrow?.status === 'delivery_submitted'
+                                ? 'bg-emerald-600 text-white hover:bg-emerald-700'
+                                : 'border border-blue-900 bg-blue-50 text-blue-900 hover:bg-blue-100'
+                            }`}
+                          >
+                            <ShieldCheck className="h-3.5 w-3.5" />
+                            {!escrow
+                              ? 'พักเงิน 70/30'
+                              : escrow.status === 'delivery_submitted'
+                              ? 'ตรวจรับงาน (จ่าย 30%)'
+                              : 'จัดการพักเงิน'}
+                          </button>
+                        );
+                      })()}
                       {hasSelection &&
                         (reviewByJobId[job.id] ? (
                           <span className="inline-flex items-center gap-1 whitespace-nowrap rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-800 tabular-nums">

@@ -16,6 +16,7 @@ import {
   Plus,
   Save,
   Send,
+  ShieldCheck,
   Star,
   Trash2,
   Upload,
@@ -44,6 +45,7 @@ import {
   normalizeTechnicianLevel,
 } from '../data/levels';
 import {
+  EscrowPayment,
   GeoPoint,
   JobApplication,
   JobPost,
@@ -53,6 +55,7 @@ import {
   TechnicianType,
   TradeCategory,
 } from '../types';
+import { ESCROW_STATUS_META } from '../utils/escrow';
 import { compressImageFile } from '../utils/image';
 import {
   SERVICE_RADIUS_OPTIONS,
@@ -87,6 +90,8 @@ interface TechnicianViewProps {
   onApplyJob: (jobId: string, technician: TechnicianProfile, message: string) => void;
   onWithdrawApplication?: (applicationId: string) => void;
   onOpenReviewCustomer?: (job: JobPost) => void;
+  escrowPayments?: EscrowPayment[];
+  onOpenEscrow?: (job: JobPost) => void;
   onNotify?: (text: string, tone?: 'success' | 'info' | 'warning') => void;
   defaultTab?: 'profile' | 'jobs' | 'applied';
   onTabChange?: (tab: 'profile' | 'jobs' | 'applied') => void;
@@ -111,6 +116,8 @@ export function TechnicianView({
   onApplyJob,
   onWithdrawApplication,
   onOpenReviewCustomer,
+  escrowPayments = [],
+  onOpenEscrow,
   onNotify,
   defaultTab = 'profile',
   onTabChange,
@@ -2168,6 +2175,42 @@ export function TechnicianView({
                       </div>
 
                       <div className="flex shrink-0 flex-wrap items-center gap-2 lg:flex-col lg:items-end">
+                        {isAccepted &&
+                          job &&
+                          (() => {
+                            const escrow = escrowPayments.find((e) => e.jobId === job.id);
+                            if (!escrow && !onOpenEscrow) return null;
+                            const meta = escrow ? ESCROW_STATUS_META[escrow.status] : null;
+                            return (
+                              <>
+                                {meta && (
+                                  <span
+                                    className={`inline-flex items-center gap-1 whitespace-nowrap rounded-md border px-2.5 py-1 text-[11px] font-semibold ${meta.badgeClass}`}
+                                  >
+                                    <ShieldCheck className="h-3.5 w-3.5" />
+                                    {meta.shortLabel}
+                                  </span>
+                                )}
+                                {onOpenEscrow && (
+                                  <button
+                                    type="button"
+                                    onClick={() => onOpenEscrow(job)}
+                                    className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg px-3.5 py-2 text-xs font-semibold transition-colors ${
+                                      escrow?.status === 'first_released'
+                                        ? 'bg-blue-900 text-white hover:bg-blue-800'
+                                        : 'border border-blue-900 bg-blue-50 text-blue-900 hover:bg-blue-100'
+                                    }`}
+                                  >
+                                    <ShieldCheck className="h-3.5 w-3.5" />
+                                    {escrow?.status === 'first_released'
+                                      ? 'ส่งมอบงาน (รับงวด 30%)'
+                                      : 'ดูสถานะพักเงิน 70/30'}
+                                  </button>
+                                )}
+                              </>
+                            );
+                          })()}
+
                         {isAccepted &&
                           job &&
                           job.customerUid &&

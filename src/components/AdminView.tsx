@@ -30,6 +30,8 @@ import {
 } from '../data/levels';
 import {
   ApprovalStatus,
+  EscrowPayment,
+  EscrowSettings,
   JobApplication,
   JobPost,
   Review,
@@ -38,6 +40,7 @@ import {
 } from '../types';
 import { AdminAnalyticsSummary } from '../utils/analytics';
 import { formatThaiCurrency, formatThaiDate } from '../utils/storage';
+import { AdminEscrowSection } from './AdminEscrowSection';
 import { CustomSelect } from './CustomSelect';
 
 interface AdminViewProps {
@@ -56,6 +59,10 @@ interface AdminViewProps {
   missingNewCategorySampleCount?: number;
   onAddSampleNewCategoryTechs?: () => Promise<void>;
   analyticsSummary?: AdminAnalyticsSummary | null;
+  escrowPayments?: EscrowPayment[];
+  escrowSettings?: EscrowSettings | null;
+  onSaveEscrowSettings?: (settings: Omit<EscrowSettings, 'updatedAt'>) => Promise<boolean>;
+  onOpenEscrow?: (job: JobPost) => void;
 }
 
 const TECH_STATUS_META: Record<
@@ -83,6 +90,10 @@ export function AdminView({
   missingNewCategorySampleCount = 0,
   onAddSampleNewCategoryTechs,
   analyticsSummary = null,
+  escrowPayments = [],
+  escrowSettings = null,
+  onSaveEscrowSettings,
+  onOpenEscrow,
 }: AdminViewProps) {
   const [statusFilter, setStatusFilter] = useState<'all' | ApprovalStatus>('all');
   const [reviewDirectionFilter, setReviewDirectionFilter] = useState<
@@ -534,6 +545,16 @@ export function AdminView({
           </div>
         )}
       </section>
+
+      {onSaveEscrowSettings && onOpenEscrow && (
+        <AdminEscrowSection
+          escrowPayments={escrowPayments}
+          escrowSettings={escrowSettings}
+          jobs={jobs}
+          onSaveSettings={onSaveEscrowSettings}
+          onOpenEscrow={onOpenEscrow}
+        />
+      )}
 
       {/* Technician Management Table */}
       <section className="mt-8 overflow-hidden rounded-xl border border-gray-200 bg-white">

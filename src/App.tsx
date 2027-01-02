@@ -42,6 +42,8 @@ import {
 } from './utils/analytics';
 import {
   ApprovalStatus,
+  EscrowPayment,
+  EscrowSettings,
   GeoPoint,
   JobApplication,
   JobPost,
@@ -53,7 +55,9 @@ import {
   TradeCategory,
   UserRole,
 } from './types';
+import { calculateEscrowSplit } from './utils/escrow';
 import type { ReviewModalTarget } from './components/ReviewModal';
+import type { EscrowViewerRole } from './components/EscrowModal';
 
 // Code-split secondary views and modals to keep initial homepage bundle lean
 const AdminView = lazy(() =>
@@ -76,6 +80,9 @@ const TechnicianDetailModal = lazy(() =>
 );
 const ReviewModal = lazy(() =>
   import('./components/ReviewModal').then((m) => ({ default: m.ReviewModal }))
+);
+const EscrowModal = lazy(() =>
+  import('./components/EscrowModal').then((m) => ({ default: m.EscrowModal }))
 );
 
 const SAMPLES_PERSISTED_KEY = 'prolink_new_category_samples_persisted';
@@ -126,6 +133,8 @@ export default function App() {
   const [jobs, setJobs] = useState<JobPost[]>([]);
   const [applications, setApplications] = useState<JobApplication[]>([]);
   const [reviews, setReviews] = useState<Review[]>([]);
+  const [escrowPayments, setEscrowPayments] = useState<EscrowPayment[]>([]);
+  const [escrowSettings, setEscrowSettings] = useState<EscrowSettings | null>(null);
   const [totalViews, setTotalViews] = useState<number | null>(null);
   const [analyticsSummary, setAnalyticsSummary] = useState<AdminAnalyticsSummary | null>(null);
   const [cookieConsentAnswered, setCookieConsentAnswered] = useState<boolean>(() =>
@@ -201,6 +210,7 @@ export default function App() {
   const [selectedJobIdForApplicants, setSelectedJobIdForApplicants] = useState<string | null>(null);
   const [viewingTech, setViewingTech] = useState<TechnicianProfile | null>(null);
   const [reviewModalTarget, setReviewModalTarget] = useState<ReviewModalTarget | null>(null);
+  const [escrowJobId, setEscrowJobId] = useState<string | null>(null);
   const [toast, setToast] = useState<ToastMessage | null>(null);
 
   const handleChangeCustomerLocation = (loc: GeoPoint | null) => {
@@ -218,6 +228,10 @@ export default function App() {
 
   const selectedJobForApplicants = selectedJobIdForApplicants
     ? jobs.find((j) => j.id === selectedJobIdForApplicants) || null
+    : null;
+  const activeEscrowJob = escrowJobId ? jobs.find((j) => j.id === escrowJobId) || null : null;
+  const activeEscrowRecord = escrowJobId
+    ? escrowPayments.find((e) => e.jobId === escrowJobId) || null
     : null;
 
   const isLoading = loadingMap.technicians || loadingMap.jobs || loadingMap.applications;
@@ -414,6 +428,94 @@ export default function App() {
     );
     return () => unsubAllStats();
   }, [authReady, isAdmin, activeRole]);
+
+  // Authenticated-only real-time listeners for escrow settings & role-scoped escrow payments
+  useEffect(() => {
+    if (!authReady || !user) {
+      setEscrowPayments([]);
+      setEscrowSettings(null);
+      return;
+    }
+
+    const unsubSettings = onSnapshot(
+      doc(db, 'escrow_settings', 'default'),
+      (snap) => {
+        if (snap.exists()) {
+          setEscrowSettings(snap.data() as EscrowSettings);
+        } else {
+          setEscrowSettings(null);
+        }
+      },
+      () => {
+        setEscrowSettings(null);
+      }
+    );
+
+    if (isAdmin) {
+      const unsubAllEscrows = onSnapshot(
+        collection(db, 'escrow_payments'),
+        (snapshot) => {
+          const rows = snapshot.docs.map((docSnap) => ({
+            ...(docSnap.data() as Omit<EscrowPayment, 'id'>),
+            id: docSnap.id,
+          }));
+          setEscrowPayments(sortByDateDesc(rows));
+        },
+        () => {
+          setEscrowPayments([]);
+        }
+      );
+      return () => {
+        unsubSettings();
+        unsubAllEscrows();
+      };
+    }
+
+    const buckets = new Map<string, EscrowPayment[]>();
+    const flushEscrows = () => {
+      const merged = new Map<string, EscrowPayment>();
+      buckets.forEach((list) => list.forEach((item) => merged.set(item.id, item)));
+      setEscrowPayments(sortByDateDesc(Array.from(merged.values())));
+    };
+
+    const unsubAsCustomer = onSnapshot(
+      query(collection(db, 'escrow_payments'), where('customerUid', '==', user.uid)),
+      (snapshot) => {
+        const rows = snapshot.docs.map((docSnap) => ({
+          ...(docSnap.data() as Omit<EscrowPayment, 'id'>),
+          id: docSnap.id,
+        }));
+        buckets.set('customer', rows);
+        flushEscrows();
+      },
+      () => {
+        buckets.delete('customer');
+        flushEscrows();
+      }
+    );
+
+    const unsubAsTech = onSnapshot(
+      query(collection(db, 'escrow_payments'), where('technicianOwnerUid', '==', user.uid)),
+      (snapshot) => {
+        const rows = snapshot.docs.map((docSnap) => ({
+          ...(docSnap.data() as Omit<EscrowPayment, 'id'>),
+          id: docSnap.id,
+        }));
+        buckets.set('tech', rows);
+        flushEscrows();
+      },
+      () => {
+        buckets.delete('tech');
+        flushEscrows();
+      }
+    );
+
+    return () => {
+      unsubSettings();
+      unsubAsCustomer();
+      unsubAsTech();
+    };
+  }, [authReady, user?.uid, isAdmin]);
 
   // Stable key of job IDs owned by the signed-in non-admin user (for scoped application queries)
   const myJobIdsKey =
@@ -1274,6 +1376,358 @@ export default function App() {
     });
   };
 
+  const getEscrowErrorText = (err: unknown, fallback: string): string => {
+    const code =
+      typeof err === 'object' && err !== null && 'code' in err
+        ? String((err as { code: unknown }).code)
+        : '';
+    if (code === 'permission-denied') {
+      return 'ยังไม่มีสิทธิ์ดำเนินการระบบพักเงิน (permission-denied) กรุณาเพิ่มและ Publish Firestore Rules สำหรับ "escrow_payments" และ "escrow_settings"';
+    }
+    return fallback;
+  };
+
+  const handleOpenEscrow = (job: JobPost) => {
+    if (!user) {
+      openAuthPrompt('กรุณาเข้าสู่ระบบก่อนใช้งานระบบพักเงิน 70/30', null);
+      return;
+    }
+    setEscrowJobId(job.id);
+  };
+
+  const handleSaveEscrowSettings = async (
+    settings: Omit<EscrowSettings, 'updatedAt'>
+  ): Promise<boolean> => {
+    if (!isAdmin) return false;
+    const res = await runWithLock('saveEscrowSettings', async () => {
+      try {
+        await setDoc(
+          doc(db, 'escrow_settings', 'default'),
+          stripUndefined({
+            ...settings,
+            updatedAt: new Date().toISOString(),
+          })
+        );
+        showToast('บันทึกบัญชีกลางสำหรับระบบพักเงินเรียบร้อยแล้ว');
+        return true;
+      } catch (err) {
+        console.error('Error saving escrow settings:', err);
+        showToast(getEscrowErrorText(err, 'ไม่สามารถบันทึกตั้งค่าบัญชีกลางได้'), 'warning');
+        return false;
+      }
+    });
+    return Boolean(res);
+  };
+
+  const handleCreateEscrow = async (payload: {
+    job: JobPost;
+    totalAmount: number;
+    depositSlipUrl?: string;
+    depositTransferRef?: string;
+    depositNote?: string;
+  }): Promise<boolean> => {
+    if (!user) return false;
+    const { job } = payload;
+    if (!isAdmin && job.customerUid !== user.uid) {
+      showToast('คุณสามารถเปิดรายการพักเงินได้เฉพาะงานของคุณเองเท่านั้น', 'warning');
+      return false;
+    }
+    if (!job.selectedTechnicianId || !job.selectedTechnicianName) {
+      showToast('กรุณาเลือกช่างก่อนเปิดรายการพักเงิน', 'info');
+      return false;
+    }
+    const tech = technicians.find((t) => t.id === job.selectedTechnicianId);
+    const appMatch = applications.find((a) => a.id === job.selectedApplicationId);
+    const techOwnerUid = tech?.ownerUid || appMatch?.applicantUid || '';
+    const split = calculateEscrowSplit(payload.totalAmount);
+    if (split.totalAmount < 1) return false;
+    const nowIso = new Date().toISOString();
+    const hasSlip = Boolean(payload.depositSlipUrl);
+
+    const res = await runWithLock(`createEscrow:${job.id}`, async () => {
+      try {
+        await setDoc(
+          doc(db, 'escrow_payments', job.id),
+          stripUndefined({
+            jobId: job.id,
+            jobTitle: job.title,
+            customerUid: job.customerUid || user.uid,
+            customerName: job.customerName,
+            technicianId: job.selectedTechnicianId,
+            technicianName: job.selectedTechnicianName,
+            technicianOwnerUid: techOwnerUid,
+            totalAmount: split.totalAmount,
+            firstTranchePercent: 70,
+            firstTrancheAmount: split.firstAmount,
+            secondTranchePercent: 30,
+            secondTrancheAmount: split.secondAmount,
+            status: hasSlip ? 'awaiting_verification' : 'awaiting_deposit',
+            depositSlipUrl: payload.depositSlipUrl,
+            depositTransferRef: payload.depositTransferRef,
+            depositNote: payload.depositNote,
+            depositSubmittedAt: hasSlip ? nowIso : undefined,
+            createdAt: nowIso,
+            updatedAt: nowIso,
+          })
+        );
+        showToast(
+          hasSlip
+            ? 'เปิดรายการพักเงินและส่งสลิปให้แอดมินตรวจสอบเรียบร้อยแล้ว'
+            : 'เปิดรายการพักเงิน 70/30 เรียบร้อยแล้ว สามารถโอนและแนบสลิปได้ทันที'
+        );
+        return true;
+      } catch (err) {
+        console.error('Error creating escrow:', err);
+        showToast(getEscrowErrorText(err, 'ไม่สามารถเปิดรายการพักเงินได้'), 'warning');
+        return false;
+      }
+    });
+    return Boolean(res);
+  };
+
+  const handleSubmitEscrowDeposit = async (payload: {
+    escrow: EscrowPayment;
+    depositSlipUrl: string;
+    depositTransferRef: string;
+    depositNote: string;
+  }): Promise<boolean> => {
+    if (!user) return false;
+    if (!isAdmin && payload.escrow.customerUid !== user.uid) return false;
+    const nowIso = new Date().toISOString();
+    const res = await runWithLock(`escrowDeposit:${payload.escrow.id}`, async () => {
+      try {
+        await updateDoc(
+          doc(db, 'escrow_payments', payload.escrow.id),
+          stripUndefined({
+            status: 'awaiting_verification',
+            depositSlipUrl: payload.depositSlipUrl,
+            depositTransferRef: payload.depositTransferRef,
+            depositNote: payload.depositNote,
+            depositSubmittedAt: nowIso,
+            resolutionNote: '',
+            updatedAt: nowIso,
+          })
+        );
+        showToast('ส่งหลักฐานการโอนเรียบร้อยแล้ว รอแอดมินตรวจสอบยอด');
+        return true;
+      } catch (err) {
+        console.error('Error submitting escrow deposit:', err);
+        showToast(getEscrowErrorText(err, 'ไม่สามารถส่งสลิปการโอนได้'), 'warning');
+        return false;
+      }
+    });
+    return Boolean(res);
+  };
+
+  const handleVerifyEscrowDeposit = async (
+    escrow: EscrowPayment,
+    approved: boolean,
+    note: string
+  ): Promise<boolean> => {
+    if (!isAdmin) return false;
+    const nowIso = new Date().toISOString();
+    const res = await runWithLock(`escrowVerify:${escrow.id}`, async () => {
+      try {
+        await updateDoc(
+          doc(db, 'escrow_payments', escrow.id),
+          stripUndefined({
+            status: approved ? 'funded' : 'awaiting_deposit',
+            depositVerifiedAt: approved ? nowIso : undefined,
+            resolutionNote: note,
+            updatedAt: nowIso,
+          })
+        );
+        showToast(
+          approved
+            ? 'ยืนยันเงินพักครบ 100% แล้ว พร้อมโอนงวดที่ 1 (70%) เมื่ออนุมัติงาน'
+            : 'ตีกลับสลิปให้ลูกค้าส่งหลักฐานใหม่เรียบร้อยแล้ว',
+          approved ? 'success' : 'info'
+        );
+        return true;
+      } catch (err) {
+        console.error('Error verifying escrow deposit:', err);
+        showToast(getEscrowErrorText(err, 'ไม่สามารถอัปเดตผลการตรวจสลิปได้'), 'warning');
+        return false;
+      }
+    });
+    return Boolean(res);
+  };
+
+  const handleReleaseFirstTranche = async (
+    escrow: EscrowPayment,
+    releaseRef: string
+  ): Promise<boolean> => {
+    if (!isAdmin) return false;
+    const nowIso = new Date().toISOString();
+    const res = await runWithLock(`escrowRelease70:${escrow.id}`, async () => {
+      try {
+        await updateDoc(
+          doc(db, 'escrow_payments', escrow.id),
+          stripUndefined({
+            status: 'first_released',
+            firstReleaseRef: releaseRef,
+            firstReleasedAt: nowIso,
+            updatedAt: nowIso,
+          })
+        );
+        showToast('บันทึกการโอนงวดที่ 1 (70%) เรียบร้อยแล้ว คงพักไว้ 30% รอส่งมอบงาน');
+        return true;
+      } catch (err) {
+        console.error('Error releasing first tranche:', err);
+        showToast(getEscrowErrorText(err, 'ไม่สามารถบันทึกการโอนงวดที่ 1 ได้'), 'warning');
+        return false;
+      }
+    });
+    return Boolean(res);
+  };
+
+  const handleSubmitEscrowDelivery = async (payload: {
+    escrow: EscrowPayment;
+    deliveryNote: string;
+    deliveryProofUrl?: string;
+  }): Promise<boolean> => {
+    if (!user) return false;
+    if (!isAdmin && payload.escrow.technicianOwnerUid !== user.uid) return false;
+    const nowIso = new Date().toISOString();
+    const res = await runWithLock(`escrowDelivery:${payload.escrow.id}`, async () => {
+      try {
+        await updateDoc(
+          doc(db, 'escrow_payments', payload.escrow.id),
+          stripUndefined({
+            status: 'delivery_submitted',
+            deliveryNote: payload.deliveryNote,
+            deliveryProofUrl: payload.deliveryProofUrl,
+            deliverySubmittedAt: nowIso,
+            updatedAt: nowIso,
+          })
+        );
+        showToast('ส่งมอบงานเรียบร้อยแล้ว รอลูกค้าตรวจรับเพื่อปล่อยงวดที่ 2 (30%)');
+        return true;
+      } catch (err) {
+        console.error('Error submitting delivery:', err);
+        showToast(getEscrowErrorText(err, 'ไม่สามารถบันทึกการส่งมอบงานได้'), 'warning');
+        return false;
+      }
+    });
+    return Boolean(res);
+  };
+
+  const handleConfirmEscrowDelivery = async (escrow: EscrowPayment): Promise<boolean> => {
+    if (!user) return false;
+    if (!isAdmin && escrow.customerUid !== user.uid) return false;
+    const nowIso = new Date().toISOString();
+    const res = await runWithLock(`escrowConfirm:${escrow.id}`, async () => {
+      try {
+        await updateDoc(doc(db, 'escrow_payments', escrow.id), {
+          status: 'customer_approved',
+          customerApprovedAt: nowIso,
+          updatedAt: nowIso,
+        });
+        showToast('ยืนยันรับมอบงานเสร็จเรียบร้อยแล้ว รอแอดมินโอนงวดที่ 2 (30%) ให้ช่าง');
+        return true;
+      } catch (err) {
+        console.error('Error confirming delivery:', err);
+        showToast(getEscrowErrorText(err, 'ไม่สามารถยืนยันการรับมอบงานได้'), 'warning');
+        return false;
+      }
+    });
+    return Boolean(res);
+  };
+
+  const handleReleaseSecondTranche = async (
+    escrow: EscrowPayment,
+    releaseRef: string
+  ): Promise<boolean> => {
+    if (!isAdmin) return false;
+    const nowIso = new Date().toISOString();
+    const res = await runWithLock(`escrowRelease30:${escrow.id}`, async () => {
+      try {
+        await updateDoc(
+          doc(db, 'escrow_payments', escrow.id),
+          stripUndefined({
+            status: 'completed',
+            secondReleaseRef: releaseRef,
+            secondReleasedAt: nowIso,
+            updatedAt: nowIso,
+          })
+        );
+        showToast('โอนงวดที่ 2 (30%) และปิดยอด 100% เรียบร้อยแล้ว');
+        return true;
+      } catch (err) {
+        console.error('Error releasing second tranche:', err);
+        showToast(getEscrowErrorText(err, 'ไม่สามารถบันทึกการโอนงวดที่ 2 ได้'), 'warning');
+        return false;
+      }
+    });
+    return Boolean(res);
+  };
+
+  const handleOpenEscrowDispute = async (
+    escrow: EscrowPayment,
+    role: 'customer' | 'technician',
+    reason: string
+  ): Promise<boolean> => {
+    if (!user) return false;
+    const allowed =
+      isAdmin ||
+      (role === 'customer' && escrow.customerUid === user.uid) ||
+      (role === 'technician' && escrow.technicianOwnerUid === user.uid);
+    if (!allowed) return false;
+    const nowIso = new Date().toISOString();
+    const res = await runWithLock(`escrowDispute:${escrow.id}`, async () => {
+      try {
+        await updateDoc(doc(db, 'escrow_payments', escrow.id), {
+          status: 'disputed',
+          disputeReason: reason,
+          disputeByRole: role,
+          disputeAt: nowIso,
+          updatedAt: nowIso,
+        });
+        showToast('แจ้งข้อพิพาทเรียบร้อยแล้ว ระบบระงับการปล่อยเงินเพื่อให้แอดมินตรวจสอบ', 'info');
+        return true;
+      } catch (err) {
+        console.error('Error opening dispute:', err);
+        showToast(getEscrowErrorText(err, 'ไม่สามารถแจ้งข้อพิพาทได้'), 'warning');
+        return false;
+      }
+    });
+    return Boolean(res);
+  };
+
+  const handleResolveEscrowDispute = async (
+    escrow: EscrowPayment,
+    outcome: 'completed' | 'refunded',
+    note: string
+  ): Promise<boolean> => {
+    if (!isAdmin) return false;
+    const nowIso = new Date().toISOString();
+    const res = await runWithLock(`escrowResolve:${escrow.id}`, async () => {
+      try {
+        await updateDoc(
+          doc(db, 'escrow_payments', escrow.id),
+          stripUndefined({
+            status: outcome,
+            resolutionNote: note,
+            secondReleasedAt: outcome === 'completed' ? nowIso : undefined,
+            refundedAt: outcome === 'refunded' ? nowIso : undefined,
+            updatedAt: nowIso,
+          })
+        );
+        showToast(
+          outcome === 'completed'
+            ? 'ปิดข้อพิพาทและบันทึกการโอนส่วนที่เหลือให้ช่างเรียบร้อยแล้ว'
+            : 'ปิดข้อพิพาทและบันทึกการคืนเงินให้ลูกค้าเรียบร้อยแล้ว'
+        );
+        return true;
+      } catch (err) {
+        console.error('Error resolving dispute:', err);
+        showToast(getEscrowErrorText(err, 'ไม่สามารถบันทึกผลการตัดสินได้'), 'warning');
+        return false;
+      }
+    });
+    return Boolean(res);
+  };
+
   const missingNewCategorySamples = NEW_CATEGORY_SAMPLE_TECHNICIANS.filter(
     (sample) => !technicians.some((existing) => existing.id === sample.id)
   );
@@ -1424,6 +1878,8 @@ export default function App() {
             onToggleJobStatus={handleToggleJobStatus}
             onDeleteJob={handleDeleteJob}
             onOpenReviewTechnician={handleOpenReviewTechnician}
+            escrowPayments={escrowPayments}
+            onOpenEscrow={handleOpenEscrow}
             totalViews={totalViews}
             onTrackSearch={trackSearchFilter}
             onTrackNearbyClick={trackNearbyClick}
@@ -1454,6 +1910,8 @@ export default function App() {
                 onApplyJob={handleApplyJob}
                 onWithdrawApplication={handleWithdrawApplication}
                 onOpenReviewCustomer={handleOpenReviewCustomer}
+                escrowPayments={escrowPayments}
+                onOpenEscrow={handleOpenEscrow}
                 onNotify={showToast}
                 defaultTab={techDefaultTab}
                 onTabChange={setTechDefaultTab}
@@ -1511,6 +1969,10 @@ export default function App() {
               missingNewCategorySampleCount={missingNewCategorySamples.length}
               onAddSampleNewCategoryTechs={handleAddSampleNewCategoryTechs}
               analyticsSummary={analyticsSummary}
+              escrowPayments={escrowPayments}
+              escrowSettings={escrowSettings}
+              onSaveEscrowSettings={handleSaveEscrowSettings}
+              onOpenEscrow={handleOpenEscrow}
             />
           </Suspense>
         )}
@@ -1553,6 +2015,8 @@ export default function App() {
             onUnselectApplicant={handleUnselectApplicant}
             onEditJob={handleRequestEditJob}
             onToggleJobStatus={handleToggleJobStatus}
+            escrow={escrowPayments.find((e) => e.jobId === selectedJobForApplicants.id) || null}
+            onOpenEscrow={handleOpenEscrow}
           />
         )}
 
@@ -1572,6 +2036,33 @@ export default function App() {
             target={reviewModalTarget}
             onClose={() => setReviewModalTarget(null)}
             onSubmit={handleSubmitReview}
+          />
+        )}
+
+        {activeEscrowJob && user && (
+          <EscrowModal
+            job={activeEscrowJob}
+            escrow={activeEscrowRecord}
+            escrowSettings={escrowSettings}
+            viewerRole={
+              (isAdmin && activeRole === 'admin'
+                ? 'admin'
+                : activeEscrowJob.customerUid === user.uid
+                ? 'customer'
+                : isAdmin
+                ? 'admin'
+                : 'technician') as EscrowViewerRole
+            }
+            onClose={() => setEscrowJobId(null)}
+            onCreateEscrow={handleCreateEscrow}
+            onSubmitDeposit={handleSubmitEscrowDeposit}
+            onVerifyDeposit={handleVerifyEscrowDeposit}
+            onReleaseFirstTranche={handleReleaseFirstTranche}
+            onSubmitDelivery={handleSubmitEscrowDelivery}
+            onConfirmDelivery={handleConfirmEscrowDelivery}
+            onReleaseSecondTranche={handleReleaseSecondTranche}
+            onOpenDispute={handleOpenEscrowDispute}
+            onResolveDispute={handleResolveEscrowDispute}
           />
         )}
 

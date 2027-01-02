@@ -131,6 +131,63 @@ export interface Review {
   createdAt: string;
 }
 
+export type EscrowStatus =
+  | 'awaiting_deposit'
+  | 'awaiting_verification'
+  | 'funded'
+  | 'first_released'
+  | 'delivery_submitted'
+  | 'customer_approved'
+  | 'completed'
+  | 'disputed'
+  | 'refunded';
+
+export interface EscrowSettings {
+  bankName: string;
+  accountName: string;
+  accountNumber: string;
+  promptPayId?: string;
+  note?: string;
+  updatedAt: string;
+}
+
+export interface EscrowPayment {
+  id: string; // deterministic: jobId
+  jobId: string;
+  jobTitle: string;
+  customerUid: string;
+  customerName: string;
+  technicianId: string;
+  technicianName: string;
+  technicianOwnerUid: string;
+  totalAmount: number;
+  firstTranchePercent: 70;
+  firstTrancheAmount: number;
+  secondTranchePercent: 30;
+  secondTrancheAmount: number;
+  status: EscrowStatus;
+  depositSlipUrl?: string;
+  depositTransferRef?: string;
+  depositNote?: string;
+  depositSubmittedAt?: string;
+  depositVerifiedAt?: string;
+  firstReleaseRef?: string;
+  firstReleasedAt?: string;
+  deliveryNote?: string;
+  deliveryProofUrl?: string;
+  deliverySubmittedAt?: string;
+  customerApprovedAt?: string;
+  secondReleaseRef?: string;
+  secondReleasedAt?: string;
+  disputeReason?: string;
+  disputeByRole?: 'customer' | 'technician';
+  disputeAt?: string;
+  resolutionNote?: string;
+  refundedAt?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface ToastMessage {
   id: string;
   text: string;
