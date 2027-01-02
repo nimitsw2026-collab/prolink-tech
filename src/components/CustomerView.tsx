@@ -4,6 +4,7 @@ import {
   Building2,
   CheckCircle2,
   Droplets,
+  Eye,
   Flame,
   Hammer,
   Layers,
@@ -56,6 +57,7 @@ import {
   resolveTechnicianLocation,
 } from '../utils/location';
 import { formatThaiCurrency, formatThaiDate } from '../utils/storage';
+import { CustomSelect } from './CustomSelect';
 import { SmartImage } from './SmartImage';
 
 interface CustomerViewProps {
@@ -77,6 +79,13 @@ interface CustomerViewProps {
   onToggleJobStatus?: (jobId: string) => void;
   onDeleteJob?: (jobId: string) => void;
   onOpenReviewTechnician?: (job: JobPost) => void;
+  totalViews?: number | null;
+  onTrackSearch?: (params: {
+    category: 'all' | TradeCategory;
+    zone: '' | RegionZoneId;
+    hasKeyword: boolean;
+  }) => void;
+  onTrackNearbyClick?: () => void;
 }
 
 export function CustomerView({
@@ -98,6 +107,9 @@ export function CustomerView({
   onToggleJobStatus,
   onDeleteJob,
   onOpenReviewTechnician,
+  totalViews = null,
+  onTrackSearch,
+  onTrackNearbyClick,
 }: CustomerViewProps) {
   const [searchInput, setSearchInput] = useState('');
   const [appliedQuery, setAppliedQuery] = useState('');
@@ -343,9 +355,15 @@ export function CustomerView({
   const handleSearch = (e: React.FormEvent) => {
     e.preventDefault();
     setAppliedQuery(searchInput);
+    onTrackSearch?.({
+      category: selectedCategory,
+      zone: selectedZone,
+      hasKeyword: Boolean(searchInput.trim()),
+    });
   };
 
   const handleFindNearby = async () => {
+    onTrackNearbyClick?.();
     setNearbyError('');
     setIsLocating(true);
     try {
@@ -494,18 +512,17 @@ export function CustomerView({
                 </label>
               </div>
               <div className="flex items-center gap-2">
-                <select
-                  aria-label="กรองระยะทางสูงสุด"
-                  value={maxDistanceFilterKm}
-                  onChange={(e) => setMaxDistanceFilterKm(Number(e.target.value))}
+                <CustomSelect
+                  ariaLabel="กรองระยะทางสูงสุด"
+                  sheetTitle="ระยะทางสูงสุดจากตำแหน่งคุณ"
+                  value={String(maxDistanceFilterKm)}
+                  onChange={(val) => setMaxDistanceFilterKm(Number(val))}
+                  options={CUSTOMER_RADIUS_FILTER_OPTIONS.map((opt) => ({
+                    value: String(opt.value),
+                    label: opt.label,
+                  }))}
                   className="rounded-lg border border-emerald-200 bg-white px-2.5 py-1 text-xs font-medium text-gray-800 focus:border-emerald-600 focus:outline-none"
-                >
-                  {CUSTOMER_RADIUS_FILTER_OPTIONS.map((opt) => (
-                    <option key={opt.value} value={opt.value}>
-                      {opt.label}
-                    </option>
-                  ))}
-                </select>
+                />
                 <button
                   type="button"
                   onClick={handleClearNearby}
@@ -592,19 +609,22 @@ export function CustomerView({
                 >
                   1. ภาค / โซน
                 </label>
-                <select
+                <CustomSelect
                   id="filter-zone"
+                  sheetTitle="เลือกภาค / โซน"
                   value={selectedZone}
-                  onChange={(e) => handleZoneChange(e.target.value as '' | RegionZoneId)}
-                  className="w-full rounded-xl border border-gray-200 bg-gray-50/70 px-3 py-2.5 text-sm text-gray-900 transition-colors focus:border-sky-600 focus:bg-white focus:outline-none"
-                >
-                  <option value="">ทุกภาค / โซน</option>
-                  {REGION_ZONES.map((zone) => (
-                    <option key={zone.id} value={zone.id}>
-                      {zone.label} (โควตา {zone.maxQuota} คน/สายงาน)
-                    </option>
-                  ))}
-                </select>
+                  placeholder="ทุกภาค / โซน"
+                  onChange={(val) => handleZoneChange(val as '' | RegionZoneId)}
+                  options={[
+                    { value: '', label: 'ทุกภาค / โซน' },
+                    ...REGION_ZONES.map((zone) => ({
+                      value: zone.id,
+                      label: zone.label,
+                      sublabel: `โควตา ${zone.maxQuota} คน/สายงาน`,
+                    })),
+                  ]}
+                  className="w-full rounded-xl border border-gray-200 bg-gray-50/70 px-3 py-2.5 text-sm text-gray-900 focus:border-sky-600 focus:bg-white focus:outline-none"
+                />
               </div>
 
               <div>
@@ -614,22 +634,25 @@ export function CustomerView({
                 >
                   2. จังหวัด
                 </label>
-                <select
+                <CustomSelect
                   id="filter-province"
+                  sheetTitle="เลือกจังหวัด"
                   value={selectedProvince}
-                  onChange={(e) => handleProvinceChange(e.target.value)}
                   disabled={!selectedZone}
-                  className="w-full rounded-xl border border-gray-200 bg-gray-50/70 px-3 py-2.5 text-sm text-gray-900 transition-colors focus:border-sky-600 focus:bg-white focus:outline-none disabled:cursor-not-allowed disabled:bg-gray-100 disabled:text-gray-400"
-                >
-                  <option value="">
-                    {selectedZone ? 'ทุกจังหวัดในโซนนี้' : 'กรุณาเลือกภาค/โซนก่อน'}
-                  </option>
-                  {availableProvinces.map((prov) => (
-                    <option key={prov.name} value={prov.name}>
-                      {prov.name}
-                    </option>
-                  ))}
-                </select>
+                  placeholder={selectedZone ? 'ทุกจังหวัดในโซนนี้' : 'กรุณาเลือกภาค/โซนก่อน'}
+                  onChange={(val) => handleProvinceChange(val)}
+                  options={[
+                    {
+                      value: '',
+                      label: selectedZone ? 'ทุกจังหวัดในโซนนี้' : 'กรุณาเลือกภาค/โซนก่อน',
+                    },
+                    ...availableProvinces.map((prov) => ({
+                      value: prov.name,
+                      label: prov.name,
+                    })),
+                  ]}
+                  className="w-full rounded-xl border border-gray-200 bg-gray-50/70 px-3 py-2.5 text-sm text-gray-900 focus:border-sky-600 focus:bg-white focus:outline-none disabled:cursor-not-allowed disabled:bg-gray-100 disabled:text-gray-400"
+                />
               </div>
 
               <div>
@@ -639,27 +662,31 @@ export function CustomerView({
                 >
                   3. เขต / อำเภอ
                 </label>
-                <select
+                <CustomSelect
                   id="filter-district"
+                  sheetTitle="เลือกเขต / อำเภอ"
                   value={selectedDistrict}
-                  onChange={(e) => setSelectedDistrict(e.target.value)}
                   disabled={!selectedProvince}
-                  className="w-full rounded-xl border border-gray-200 bg-gray-50/70 px-3 py-2.5 text-sm text-gray-900 transition-colors focus:border-sky-600 focus:bg-white focus:outline-none disabled:cursor-not-allowed disabled:bg-gray-100 disabled:text-gray-400"
-                >
-                  <option value="">
-                    {selectedProvince ? 'ทุกเขต/อำเภอ' : 'กรุณาเลือกจังหวัดก่อน'}
-                  </option>
-                  {availableDistricts.map((dist) => {
-                    const q = selectedZone
-                      ? getQuotaForArea(selectedZone, selectedProvince, dist, selectedCategory)
-                      : null;
-                    return (
-                      <option key={dist} value={dist}>
-                        {q ? `${dist} (${q.used}/${q.max} คน)` : dist}
-                      </option>
-                    );
-                  })}
-                </select>
+                  placeholder={selectedProvince ? 'ทุกเขต/อำเภอ' : 'กรุณาเลือกจังหวัดก่อน'}
+                  onChange={(val) => setSelectedDistrict(val)}
+                  options={[
+                    {
+                      value: '',
+                      label: selectedProvince ? 'ทุกเขต/อำเภอ' : 'กรุณาเลือกจังหวัดก่อน',
+                    },
+                    ...availableDistricts.map((dist) => {
+                      const q = selectedZone
+                        ? getQuotaForArea(selectedZone, selectedProvince, dist, selectedCategory)
+                        : null;
+                      return {
+                        value: dist,
+                        label: dist,
+                        sublabel: q ? `${q.used}/${q.max} คน` : undefined,
+                      };
+                    }),
+                  ]}
+                  className="w-full rounded-xl border border-gray-200 bg-gray-50/70 px-3 py-2.5 text-sm text-gray-900 focus:border-sky-600 focus:bg-white focus:outline-none disabled:cursor-not-allowed disabled:bg-gray-100 disabled:text-gray-400"
+                />
               </div>
             </div>
 
@@ -1258,6 +1285,22 @@ export function CustomerView({
               </div>
             );
           })}
+        </div>
+      </section>
+
+      {/* Total Pageviews Counter (Home only shows total count) */}
+      <section className="mx-auto max-w-7xl px-4 pt-10 sm:px-6 lg:px-8">
+        <div className="flex justify-center">
+          <div className="inline-flex items-center gap-2 rounded-full border border-gray-200 bg-white px-4 py-2 text-xs text-gray-600 shadow-xs">
+            <Eye className="h-3.5 w-3.5 shrink-0 text-[#1E3A8A]" />
+            <span>
+              จำนวนการเข้าชมทั้งหมด{' '}
+              <strong className="font-bold text-slate-900 tabular-nums">
+                {typeof totalViews === 'number' ? totalViews.toLocaleString('th-TH') : '—'}
+              </strong>{' '}
+              ครั้ง
+            </span>
+          </div>
         </div>
       </section>
 

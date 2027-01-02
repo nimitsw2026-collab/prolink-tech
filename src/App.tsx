@@ -19,6 +19,7 @@ import {
   where,
   writeBatch,
 } from 'firebase/firestore';
+import { CookieConsentBanner } from './components/CookieConsentBanner';
 import { CustomerView } from './components/CustomerView';
 import { Footer } from './components/Footer';
 import { MobileBottomNav, MobileNavTab } from './components/MobileBottomNav';
@@ -26,6 +27,19 @@ import { Navbar } from './components/Navbar';
 import { PWAInstallBanner } from './components/PWAInstallBanner';
 import { NEW_CATEGORY_SAMPLE_TECHNICIANS } from './data/seed';
 import { auth, db } from './firebase';
+import {
+  AdminAnalyticsSummary,
+  getSavedCookieConsent,
+  initFirebaseAnalytics,
+  parseSiteStatsDocs,
+  trackAppPageView,
+  trackNearbyClick,
+  trackPhoneClick,
+  trackPhoneCopy,
+  trackPostJobOpen,
+  trackSearchFilter,
+  trackTechView,
+} from './utils/analytics';
 import {
   ApprovalStatus,
   GeoPoint,
@@ -112,6 +126,11 @@ export default function App() {
   const [jobs, setJobs] = useState<JobPost[]>([]);
   const [applications, setApplications] = useState<JobApplication[]>([]);
   const [reviews, setReviews] = useState<Review[]>([]);
+  const [totalViews, setTotalViews] = useState<number | null>(null);
+  const [analyticsSummary, setAnalyticsSummary] = useState<AdminAnalyticsSummary | null>(null);
+  const [cookieConsentAnswered, setCookieConsentAnswered] = useState<boolean>(() =>
+    Boolean(getSavedCookieConsent())
+  );
   const [activeTechId, setActiveTechId] = useState<string>('');
   const [loadingMap, setLoadingMap] = useState({
     technicians: true,
@@ -341,12 +360,60 @@ export default function App() {
       }
     );
 
+    const unsubGlobalStats = onSnapshot(
+      doc(db, 'site_stats', 'global'),
+      (snap) => {
+        if (snap.exists()) {
+          const data = snap.data() as Record<string, unknown>;
+          setTotalViews(Number(data.totalViews) || 0);
+        } else {
+          setTotalViews(0);
+        }
+      },
+      () => {
+        // Ignore permission-denied gracefully before site_stats rules are published
+        setTotalViews(null);
+      }
+    );
+
     return () => {
       unsubTechnicians();
       unsubJobs();
       unsubReviews();
+      unsubGlobalStats();
     };
   }, []);
+
+  // Initialize Firebase Analytics (if consented) and count 1 anonymous visit per session
+  useEffect(() => {
+    void initFirebaseAnalytics();
+  }, []);
+
+  useEffect(() => {
+    if (!authReady) return;
+    trackAppPageView(Boolean(user));
+  }, [authReady, user?.uid]);
+
+  // Listen to full site_stats only while Admin is viewing the Admin Dashboard
+  useEffect(() => {
+    if (!authReady || !isAdmin || activeRole !== 'admin') {
+      return;
+    }
+    const unsubAllStats = onSnapshot(
+      collection(db, 'site_stats'),
+      (snapshot) => {
+        const rows = snapshot.docs.map((docSnap) => ({
+          id: docSnap.id,
+          data: docSnap.data() as Record<string, unknown>,
+        }));
+        setAnalyticsSummary(parseSiteStatsDocs(rows));
+      },
+      () => {
+        setAnalyticsSummary(null);
+      }
+    );
+    return () => unsubAllStats();
+  }, [authReady, isAdmin, activeRole]);
 
   // Stable key of job IDs owned by the signed-in non-admin user (for scoped application queries)
   const myJobIdsKey =
@@ -577,6 +644,7 @@ export default function App() {
   };
 
   const handleRequestPostJob = () => {
+    trackPostJobOpen();
     if (!user) {
       openAuthPrompt('กรุณาเข้าสู่ระบบหรือสมัครสมาชิกก่อนลงประกาศหาช่าง', 'postJob');
       return;
@@ -1346,13 +1414,19 @@ export default function App() {
             onChangeCustomerLocation={handleChangeCustomerLocation}
             onSelectCategory={setSelectedCategory}
             onOpenPostJob={handleRequestPostJob}
-            onViewTechnician={(tech) => setViewingTech(tech)}
+            onViewTechnician={(tech) => {
+              trackTechView(tech);
+              setViewingTech(tech);
+            }}
             onGoToApplyJobs={handleGoToApplyJobs}
             onViewJobApplicants={(job) => setSelectedJobIdForApplicants(job.id)}
             onEditJob={handleRequestEditJob}
             onToggleJobStatus={handleToggleJobStatus}
             onDeleteJob={handleDeleteJob}
             onOpenReviewTechnician={handleOpenReviewTechnician}
+            totalViews={totalViews}
+            onTrackSearch={trackSearchFilter}
+            onTrackNearbyClick={trackNearbyClick}
           />
         )}
 
@@ -1436,6 +1510,7 @@ export default function App() {
               onEditJob={handleRequestEditJob}
               missingNewCategorySampleCount={missingNewCategorySamples.length}
               onAddSampleNewCategoryTechs={handleAddSampleNewCategoryTechs}
+              analyticsSummary={analyticsSummary}
             />
           </Suspense>
         )}
@@ -1470,7 +1545,10 @@ export default function App() {
               user && (isAdmin || selectedJobForApplicants.customerUid === user.uid)
             )}
             onClose={() => setSelectedJobIdForApplicants(null)}
-            onViewTechnician={(tech) => setViewingTech(tech)}
+            onViewTechnician={(tech) => {
+              trackTechView(tech);
+              setViewingTech(tech);
+            }}
             onSelectApplicant={handleSelectApplicant}
             onUnselectApplicant={handleUnselectApplicant}
             onEditJob={handleRequestEditJob}
@@ -1484,6 +1562,8 @@ export default function App() {
             customerLocation={customerLocation}
             reviews={reviews}
             onClose={() => setViewingTech(null)}
+            onPhoneCopy={(tech) => trackPhoneCopy(tech)}
+            onPhoneClick={(tech) => trackPhoneClick(tech)}
           />
         )}
 
@@ -1509,7 +1589,11 @@ export default function App() {
         )}
       </Suspense>
 
-      <PWAInstallBanner suppress={activeRole === 'technician' || Boolean(toast)} />
+      <PWAInstallBanner
+        suppress={activeRole === 'technician' || Boolean(toast) || !cookieConsentAnswered}
+      />
+
+      <CookieConsentBanner onChoice={() => setCookieConsentAnswered(true)} />
 
       <MobileBottomNav
         activeTab={activeMobileTab}

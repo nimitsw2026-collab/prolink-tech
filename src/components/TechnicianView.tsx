@@ -66,6 +66,7 @@ import {
   resolveTechnicianLocation,
 } from '../utils/location';
 import { formatThaiCurrency, formatThaiDate } from '../utils/storage';
+import { CustomSelect } from './CustomSelect';
 import { SmartImage } from './SmartImage';
 
 interface SaveResult {
@@ -782,18 +783,18 @@ export function TechnicianView({
               >
                 โปรไฟล์ที่ใช้งาน:
               </label>
-              <select
+              <CustomSelect
                 id="active-tech-select"
+                sheetTitle="เลือกโปรไฟล์ที่ใช้งาน"
                 value={activeProfile?.id || ''}
-                onChange={(e) => onChangeActiveTechId(e.target.value)}
-                className="rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm font-medium text-gray-900 focus:border-sky-600 focus:outline-none"
-              >
-                {manageableTechnicians.map((t) => (
-                  <option key={t.id} value={t.id}>
-                    {t.name} ({t.type === 'team' ? `ทีม ${t.teamSize} คน` : 'คนเดียว'})
-                  </option>
-                ))}
-              </select>
+                onChange={(val) => onChangeActiveTechId(val)}
+                options={manageableTechnicians.map((t) => ({
+                  value: t.id,
+                  label: t.name,
+                  sublabel: t.type === 'team' ? `ทีม ${t.teamSize} คน` : 'คนเดียว',
+                }))}
+                className="min-w-[180px] rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm font-medium text-gray-900 focus:border-sky-600 focus:outline-none"
+              />
             </div>
           )}
 
@@ -1323,19 +1324,21 @@ export function TechnicianView({
                   >
                     1. ภาค / โซน <span className="text-red-600">*</span>
                   </label>
-                  <select
+                  <CustomSelect
                     id="tech-zone"
+                    sheetTitle="เลือกภาค / โซน"
                     value={baseZoneId}
-                    onChange={(e) => handleBaseZoneChange(e.target.value as '' | RegionZoneId)}
+                    placeholder="-- เลือกภาค / โซน --"
+                    onChange={(val) => handleBaseZoneChange(val as '' | RegionZoneId)}
+                    options={[
+                      { value: '', label: '-- เลือกภาค / โซน --' },
+                      ...REGION_ZONES.map((zone) => ({
+                        value: zone.id,
+                        label: zone.label,
+                      })),
+                    ]}
                     className="w-full rounded-xl border border-gray-300 bg-white px-3 py-2.5 text-sm text-gray-900 focus:border-sky-600 focus:outline-none"
-                  >
-                    <option value="">-- เลือกภาค / โซน --</option>
-                    {REGION_ZONES.map((zone) => (
-                      <option key={zone.id} value={zone.id}>
-                        {zone.label}
-                      </option>
-                    ))}
-                  </select>
+                  />
                 </div>
 
                 <div>
@@ -1345,22 +1348,25 @@ export function TechnicianView({
                   >
                     2. จังหวัดหลัก (จุดประจำการ) <span className="text-red-600">*</span>
                   </label>
-                  <select
+                  <CustomSelect
                     id="tech-province"
+                    sheetTitle="เลือกจังหวัดหลัก"
                     value={baseProvince}
-                    onChange={(e) => handleBaseProvinceChange(e.target.value)}
                     disabled={!baseZoneId}
+                    placeholder={baseZoneId ? '-- เลือกจังหวัดหลัก --' : 'กรุณาเลือกภาค/โซนก่อน'}
+                    onChange={(val) => handleBaseProvinceChange(val)}
+                    options={[
+                      {
+                        value: '',
+                        label: baseZoneId ? '-- เลือกจังหวัดหลัก --' : 'กรุณาเลือกภาค/โซนก่อน',
+                      },
+                      ...zoneProvinces.map((prov) => ({
+                        value: prov.name,
+                        label: prov.name,
+                      })),
+                    ]}
                     className="w-full rounded-xl border border-gray-300 bg-white px-3 py-2.5 text-sm text-gray-900 focus:border-sky-600 focus:outline-none disabled:cursor-not-allowed disabled:bg-gray-100 disabled:text-gray-400"
-                  >
-                    <option value="">
-                      {baseZoneId ? '-- เลือกจังหวัดหลัก --' : 'กรุณาเลือกภาค/โซนก่อน'}
-                    </option>
-                    {zoneProvinces.map((prov) => (
-                      <option key={prov.name} value={prov.name}>
-                        {prov.name}
-                      </option>
-                    ))}
-                  </select>
+                  />
                 </div>
 
                 <div>
@@ -1371,22 +1377,25 @@ export function TechnicianView({
                     3. เขต / อำเภอหลัก{' '}
                     {serviceRadiusKm !== 0 && <span className="text-red-600">*</span>}
                   </label>
-                  <select
+                  <CustomSelect
                     id="tech-district"
+                    sheetTitle="เลือกเขต / อำเภอหลัก"
                     value={baseDistrict}
-                    onChange={(e) => setBaseDistrict(e.target.value)}
                     disabled={!baseProvince}
+                    placeholder={baseProvince ? '-- เลือกเขต / อำเภอ --' : 'กรุณาเลือกจังหวัดก่อน'}
+                    onChange={(val) => setBaseDistrict(val)}
+                    options={[
+                      {
+                        value: '',
+                        label: baseProvince ? '-- เลือกเขต / อำเภอ --' : 'กรุณาเลือกจังหวัดก่อน',
+                      },
+                      ...availableDistricts.map((dist) => ({
+                        value: dist,
+                        label: dist,
+                      })),
+                    ]}
                     className="w-full rounded-xl border border-gray-300 bg-white px-3 py-2.5 text-sm text-gray-900 focus:border-sky-600 focus:outline-none disabled:cursor-not-allowed disabled:bg-gray-100 disabled:text-gray-400"
-                  >
-                    <option value="">
-                      {baseProvince ? '-- เลือกเขต / อำเภอ --' : 'กรุณาเลือกจังหวัดก่อน'}
-                    </option>
-                    {availableDistricts.map((dist) => (
-                      <option key={dist} value={dist}>
-                        {dist}
-                      </option>
-                    ))}
-                  </select>
+                  />
                 </div>
               </div>
 
@@ -1466,18 +1475,17 @@ export function TechnicianView({
                   >
                     รัศมีที่รับงานจากจุดประจำการ
                   </label>
-                  <select
+                  <CustomSelect
                     id="tech-radius"
-                    value={serviceRadiusKm}
-                    onChange={(e) => setServiceRadiusKm(Number(e.target.value))}
+                    sheetTitle="เลือกรัศมีที่รับงาน"
+                    value={String(serviceRadiusKm)}
+                    onChange={(val) => setServiceRadiusKm(Number(val))}
+                    options={SERVICE_RADIUS_OPTIONS.map((opt) => ({
+                      value: String(opt.value),
+                      label: opt.label,
+                    }))}
                     className="mt-1.5 w-full rounded-xl border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 focus:border-sky-600 focus:outline-none"
-                  >
-                    {SERVICE_RADIUS_OPTIONS.map((opt) => (
-                      <option key={opt.value} value={opt.value}>
-                        {opt.label}
-                      </option>
-                    ))}
-                  </select>
+                  />
                 </div>
               </div>
             </div>
@@ -1579,30 +1587,27 @@ export function TechnicianView({
                       <label htmlFor="pf-preset" className="block text-xs font-semibold text-gray-700">
                         เลือกรูปตัวอย่าง
                       </label>
-                      <select
+                      <CustomSelect
                         id="pf-preset"
+                        sheetTitle="เลือกรูปตัวอย่างผลงาน"
                         value={
                           PORTFOLIO_PRESETS.some((p) => p.url === pfImageUrl)
                             ? pfImageUrl
                             : ''
                         }
-                        onChange={(e) => {
-                          if (e.target.value) {
-                            setPfImageUrl(e.target.value);
+                        placeholder="-- รูปที่อัปโหลดเอง --"
+                        onChange={(val) => {
+                          if (val) {
+                            setPfImageUrl(val);
                             setPfCustomUrl('');
                           }
                         }}
+                        options={PORTFOLIO_PRESETS.map((preset) => ({
+                          value: preset.url,
+                          label: preset.label,
+                        }))}
                         className="mt-1 w-full rounded-lg border border-gray-300 bg-white px-2.5 py-2 text-sm text-gray-900 focus:border-sky-600 focus:outline-none"
-                      >
-                        <option value="" disabled>
-                          -- รูปที่อัปโหลดเอง --
-                        </option>
-                        {PORTFOLIO_PRESETS.map((preset) => (
-                          <option key={preset.url} value={preset.url}>
-                            {preset.label}
-                          </option>
-                        ))}
-                      </select>
+                      />
                     </div>
                     <div className="sm:col-span-2">
                       <label htmlFor="pf-year" className="block text-xs font-semibold text-gray-700">

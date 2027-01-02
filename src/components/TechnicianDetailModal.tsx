@@ -18,6 +18,8 @@ interface TechnicianDetailModalProps {
   customerLocation?: GeoPoint | null;
   reviews?: Review[];
   onClose: () => void;
+  onPhoneCopy?: (tech: TechnicianProfile) => void;
+  onPhoneClick?: (tech: TechnicianProfile) => void;
 }
 
 export function TechnicianDetailModal({
@@ -25,6 +27,8 @@ export function TechnicianDetailModal({
   customerLocation = null,
   reviews = [],
   onClose,
+  onPhoneCopy,
+  onPhoneClick,
 }: TechnicianDetailModalProps) {
   const [copied, setCopied] = useState(false);
 
@@ -47,6 +51,7 @@ export function TechnicianDetailModal({
     try {
       await navigator.clipboard.writeText(technician.phone);
       setCopied(true);
+      onPhoneCopy?.(technician);
       setTimeout(() => setCopied(false), 2000);
     } catch {
       try {
@@ -61,6 +66,7 @@ export function TechnicianDetailModal({
         document.body.removeChild(tempInput);
         if (ok) {
           setCopied(true);
+          onPhoneCopy?.(technician);
           setTimeout(() => setCopied(false), 2000);
         }
       } catch {
@@ -364,6 +370,7 @@ export function TechnicianDetailModal({
               </button>
               <a
                 href={`tel:${technician.phone.replace(/-/g, '')}`}
+                onClick={() => onPhoneClick?.(technician)}
                 className="inline-flex flex-1 items-center justify-center gap-2 rounded-lg bg-blue-900 px-5 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-blue-800 sm:flex-none"
               >
                 <Phone className="h-4 w-4" />

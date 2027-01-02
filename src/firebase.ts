@@ -12,7 +12,7 @@ const firebaseConfig = {
   measurementId: 'G-MLH44ER9KJ',
 };
 
-const app = initializeApp(firebaseConfig);
+export const app = initializeApp(firebaseConfig);
 export const db = initializeFirestore(app, {
   experimentalAutoDetectLongPolling: true,
 });

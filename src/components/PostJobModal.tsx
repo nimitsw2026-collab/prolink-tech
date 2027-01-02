@@ -3,6 +3,7 @@ import { CheckCircle2, LocateFixed, X } from 'lucide-react';
 import { CATEGORIES, THAI_PROVINCES } from '../data/seed';
 import { GeoPoint, JobPost, TechnicianType, TradeCategory } from '../types';
 import { requestCurrentLocation } from '../utils/location';
+import { CustomSelect } from './CustomSelect';
 
 interface PostJobModalProps {
   isOpen: boolean;
@@ -155,34 +156,35 @@ export function PostJobModal({
               <label htmlFor="job-category" className="block text-sm font-semibold text-gray-800">
                 ประเภทงาน
               </label>
-              <select
+              <CustomSelect
                 id="job-category"
+                sheetTitle="เลือกประเภทงาน"
                 value={category}
-                onChange={(e) => setCategory(e.target.value as TradeCategory)}
+                onChange={(val) => setCategory(val as TradeCategory)}
+                options={CATEGORIES.map((cat) => ({
+                  value: cat.id,
+                  label: cat.label,
+                }))}
                 className="mt-1.5 w-full rounded-lg border border-gray-300 bg-white px-3.5 py-2.5 text-sm text-gray-900 focus:border-sky-600 focus:outline-none"
-              >
-                {CATEGORIES.map((cat) => (
-                  <option key={cat.id} value={cat.id}>
-                    {cat.label}
-                  </option>
-                ))}
-              </select>
+              />
             </div>
 
             <div>
               <label htmlFor="job-type" className="block text-sm font-semibold text-gray-800">
                 รูปแบบช่างที่ต้องการ
               </label>
-              <select
+              <CustomSelect
                 id="job-type"
+                sheetTitle="เลือกรูปแบบช่างที่ต้องการ"
                 value={preferredType}
-                onChange={(e) => setPreferredType(e.target.value as 'any' | TechnicianType)}
+                onChange={(val) => setPreferredType(val as 'any' | TechnicianType)}
+                options={[
+                  { value: 'any', label: 'ไม่จำกัด', sublabel: 'ช่างคนเดียว / ทีมช่าง' },
+                  { value: 'individual', label: 'ช่างคนเดียว' },
+                  { value: 'team', label: 'ทีมช่าง 2-10 คน' },
+                ]}
                 className="mt-1.5 w-full rounded-lg border border-gray-300 bg-white px-3.5 py-2.5 text-sm text-gray-900 focus:border-sky-600 focus:outline-none"
-              >
-                <option value="any">ไม่จำกัด (ช่างคนเดียว หรือ ทีมช่าง)</option>
-                <option value="individual">ช่างคนเดียว</option>
-                <option value="team">ทีมช่าง 2-10 คน</option>
-              </select>
+              />
             </div>
           </div>
 
@@ -207,18 +209,17 @@ export function PostJobModal({
               <label htmlFor="job-province" className="block text-sm font-semibold text-gray-800">
                 จังหวัด / พื้นที่หน้างาน
               </label>
-              <select
+              <CustomSelect
                 id="job-province"
+                sheetTitle="เลือกจังหวัด / พื้นที่หน้างาน"
                 value={province}
-                onChange={(e) => setProvince(e.target.value)}
+                onChange={(val) => setProvince(val)}
+                options={THAI_PROVINCES.map((prov) => ({
+                  value: prov,
+                  label: prov,
+                }))}
                 className="mt-1.5 w-full rounded-lg border border-gray-300 bg-white px-3.5 py-2.5 text-sm text-gray-900 focus:border-sky-600 focus:outline-none"
-              >
-                {THAI_PROVINCES.map((prov) => (
-                  <option key={prov} value={prov}>
-                    {prov}
-                  </option>
-                ))}
-              </select>
+              />
             </div>
           </div>
 

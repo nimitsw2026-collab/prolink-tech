@@ -1,17 +1,25 @@
 import { useMemo, useState } from 'react';
 import {
   Ban,
+  BarChart3,
   CheckCircle2,
   Clock,
+  Eye,
   Lock,
+  LocateFixed,
+  Monitor,
   Pencil,
+  Phone,
   Plus,
+  Search,
+  Smartphone,
   Star,
   Trash2,
   Unlock,
   User,
   Users,
 } from 'lucide-react';
+import { REGION_ZONES } from '../data/filterData';
 import { CATEGORY_MAP } from '../data/seed';
 import {
   TECHNICIAN_LEVELS,
@@ -28,7 +36,9 @@ import {
   TechnicianLevel,
   TechnicianProfile,
 } from '../types';
+import { AdminAnalyticsSummary } from '../utils/analytics';
 import { formatThaiCurrency, formatThaiDate } from '../utils/storage';
+import { CustomSelect } from './CustomSelect';
 
 interface AdminViewProps {
   technicians: TechnicianProfile[];
@@ -45,6 +55,7 @@ interface AdminViewProps {
   onEditJob: (job: JobPost) => void;
   missingNewCategorySampleCount?: number;
   onAddSampleNewCategoryTechs?: () => Promise<void>;
+  analyticsSummary?: AdminAnalyticsSummary | null;
 }
 
 const TECH_STATUS_META: Record<
@@ -71,6 +82,7 @@ export function AdminView({
   onEditJob,
   missingNewCategorySampleCount = 0,
   onAddSampleNewCategoryTechs,
+  analyticsSummary = null,
 }: AdminViewProps) {
   const [statusFilter, setStatusFilter] = useState<'all' | ApprovalStatus>('all');
   const [reviewDirectionFilter, setReviewDirectionFilter] = useState<
@@ -195,6 +207,334 @@ export function AdminView({
         </div>
       </div>
 
+      {/* Visitor & Behavior Analytics Summary */}
+      <section className="mt-8 overflow-hidden rounded-xl border border-gray-200 bg-white">
+        <div className="flex flex-col gap-2 border-b border-gray-200 px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex items-center gap-2.5">
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-sky-50 text-[#1E3A8A]">
+              <BarChart3 className="h-5 w-5" />
+            </div>
+            <div>
+              <h2 className="text-lg font-bold text-slate-900">
+                สรุปสถิติการเข้าชมและพฤติกรรมผู้ใช้
+              </h2>
+              <p className="text-xs text-gray-500">
+                นับยอดรวมแบบไม่ระบุตัวตน (PDPA-safe) ทำงานร่วมกับ Firebase Analytics / GA4 (G-MLH44ER9KJ)
+              </p>
+            </div>
+          </div>
+          {analyticsSummary?.global.updatedAt && (
+            <span className="text-[11px] text-gray-500">
+              อัปเดตล่าสุด {formatThaiDate(analyticsSummary.global.updatedAt)}
+            </span>
+          )}
+        </div>
+
+        {!analyticsSummary ? (
+          <div className="px-5 py-8 text-center text-sm text-gray-500">
+            กำลังโหลดข้อมูลสถิติ... (หากยังไม่ขึ้นตัวเลข กรุณา Publish Firestore Rules สำหรับ collection{' '}
+            <code className="rounded bg-gray-100 px-1.5 py-0.5 text-xs">site_stats</code>)
+          </div>
+        ) : (
+          <div className="space-y-6 p-5">
+            {(() => {
+              const g = analyticsSummary.global;
+              const totalContacts = g.totalPhoneClicks + g.totalPhoneCopies;
+              const contactRate =
+                g.totalTechViews > 0
+                  ? Math.round((totalContacts / g.totalTechViews) * 1000) / 10
+                  : 0;
+              const deviceTotal = g.mobileViews + g.desktopViews;
+              const mobilePct =
+                deviceTotal > 0 ? Math.round((g.mobileViews / deviceTotal) * 100) : 0;
+              const userTotal = g.guestViews + g.memberViews;
+              const guestPct = userTotal > 0 ? Math.round((g.guestViews / userTotal) * 100) : 0;
+              const maxDailyViews = Math.max(
+                1,
+                ...analyticsSummary.daily.map((d) => d.views)
+              );
+              const maxCatCount = Math.max(
+                1,
+                ...analyticsSummary.topCategories.map((c) => c.count)
+              );
+              const maxZoneCount = Math.max(
+                1,
+                ...analyticsSummary.topZones.map((z) => z.count)
+              );
+              const zoneLabelMap = Object.fromEntries(
+                REGION_ZONES.map((z) => [z.id, z.label])
+              );
+
+              return (
+                <>
+                  {/* Traffic KPI Row */}
+                  <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+                    <div className="rounded-xl border border-gray-200 bg-gray-50/60 p-4">
+                      <p className="inline-flex items-center gap-1.5 text-xs font-medium text-gray-600">
+                        <Eye className="h-3.5 w-3.5 text-[#1E3A8A]" />
+                        การเข้าชมทั้งหมด
+                      </p>
+                      <p className="mt-1.5 text-2xl font-bold text-[#1E3A8A] tabular-nums">
+                        {g.totalViews.toLocaleString('th-TH')}
+                      </p>
+                      <p className="mt-0.5 text-[11px] text-gray-500 tabular-nums">
+                        ติดตั้งแอป PWA: {g.pwaViews.toLocaleString('th-TH')} ครั้ง
+                      </p>
+                    </div>
+
+                    <div className="rounded-xl border border-gray-200 bg-gray-50/60 p-4">
+                      <p className="inline-flex items-center gap-1.5 text-xs font-medium text-gray-600">
+                        <Users className="h-3.5 w-3.5 text-sky-700" />
+                        เปิดดูโปรไฟล์ช่าง
+                      </p>
+                      <p className="mt-1.5 text-2xl font-bold text-sky-700 tabular-nums">
+                        {g.totalTechViews.toLocaleString('th-TH')}
+                      </p>
+                      <p className="mt-0.5 text-[11px] text-gray-500 tabular-nums">
+                        กดเปิดฟอร์มโพสต์งาน: {g.totalPostJobOpens.toLocaleString('th-TH')} ครั้ง
+                      </p>
+                    </div>
+
+                    <div className="rounded-xl border border-gray-200 bg-gray-50/60 p-4">
+                      <p className="inline-flex items-center gap-1.5 text-xs font-medium text-gray-600">
+                        <Phone className="h-3.5 w-3.5 text-emerald-700" />
+                        กดโทร / คัดลอกเบอร์
+                      </p>
+                      <p className="mt-1.5 text-2xl font-bold text-emerald-700 tabular-nums">
+                        {totalContacts.toLocaleString('th-TH')}
+                      </p>
+                      <p className="mt-0.5 text-[11px] text-gray-500 tabular-nums">
+                        โทร {g.totalPhoneClicks} · คัดลอก {g.totalPhoneCopies} (อัตรา {contactRate}%)
+                      </p>
+                    </div>
+
+                    <div className="rounded-xl border border-gray-200 bg-gray-50/60 p-4">
+                      <p className="inline-flex items-center gap-1.5 text-xs font-medium text-gray-600">
+                        <Search className="h-3.5 w-3.5 text-amber-700" />
+                        ค้นหา & GPS ใกล้ฉัน
+                      </p>
+                      <p className="mt-1.5 text-2xl font-bold text-slate-900 tabular-nums">
+                        {g.totalSearches.toLocaleString('th-TH')}
+                      </p>
+                      <p className="mt-0.5 inline-flex items-center gap-1 text-[11px] text-gray-500 tabular-nums">
+                        <LocateFixed className="h-3 w-3 text-emerald-600" />
+                        กด GPS ใกล้ฉัน: {g.totalNearbyClicks.toLocaleString('th-TH')} ครั้ง
+                      </p>
+                    </div>
+                  </div>
+
+                  {/* Device & User Type Split */}
+                  <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                    <div className="rounded-xl border border-gray-200 p-4">
+                      <div className="flex items-center justify-between text-xs font-semibold text-gray-700">
+                        <span className="inline-flex items-center gap-1.5">
+                          <Smartphone className="h-3.5 w-3.5 text-sky-700" />
+                          มือถือ {g.mobileViews.toLocaleString('th-TH')} ({mobilePct}%)
+                        </span>
+                        <span className="inline-flex items-center gap-1.5">
+                          <Monitor className="h-3.5 w-3.5 text-slate-600" />
+                          คอมพิวเตอร์ {g.desktopViews.toLocaleString('th-TH')} (
+                          {deviceTotal > 0 ? 100 - mobilePct : 0}%)
+                        </span>
+                      </div>
+                      <div className="mt-2.5 flex h-2.5 w-full overflow-hidden rounded-full bg-gray-100">
+                        <div
+                          className="h-full bg-sky-600 transition-all"
+                          style={{ width: `${deviceTotal > 0 ? mobilePct : 0}%` }}
+                        />
+                        <div
+                          className="h-full bg-slate-400 transition-all"
+                          style={{ width: `${deviceTotal > 0 ? 100 - mobilePct : 0}%` }}
+                        />
+                      </div>
+                    </div>
+
+                    <div className="rounded-xl border border-gray-200 p-4">
+                      <div className="flex items-center justify-between text-xs font-semibold text-gray-700">
+                        <span>
+                          ผู้เยี่ยมชมทั่วไป {g.guestViews.toLocaleString('th-TH')} ({guestPct}%)
+                        </span>
+                        <span>
+                          สมาชิกที่ล็อกอิน {g.memberViews.toLocaleString('th-TH')} (
+                          {userTotal > 0 ? 100 - guestPct : 0}%)
+                        </span>
+                      </div>
+                      <div className="mt-2.5 flex h-2.5 w-full overflow-hidden rounded-full bg-gray-100">
+                        <div
+                          className="h-full bg-amber-500 transition-all"
+                          style={{ width: `${userTotal > 0 ? guestPct : 0}%` }}
+                        />
+                        <div
+                          className="h-full bg-[#1E3A8A] transition-all"
+                          style={{ width: `${userTotal > 0 ? 100 - guestPct : 0}%` }}
+                        />
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* 14-day Daily Pageviews Chart */}
+                  <div className="rounded-xl border border-gray-200 p-4">
+                    <div className="flex items-baseline justify-between gap-2">
+                      <h3 className="text-sm font-bold text-slate-900">
+                        สถิติการเข้าชมรายวัน (ย้อนหลังสูงสุด 14 วัน)
+                      </h3>
+                      <span className="text-[11px] text-gray-500">หน่วย: ครั้ง/วัน</span>
+                    </div>
+                    {analyticsSummary.daily.length === 0 ? (
+                      <p className="py-6 text-center text-xs text-gray-500">
+                        ยังไม่มีข้อมูลสถิติรายวัน
+                      </p>
+                    ) : (
+                      <div className="mt-4 flex h-36 items-end gap-2 overflow-x-auto pb-1">
+                        {analyticsSummary.daily.map((day) => {
+                          const heightPct = Math.max(
+                            6,
+                            Math.round((day.views / maxDailyViews) * 100)
+                          );
+                          const shortDate = day.date.slice(5); // MM-DD
+                          return (
+                            <div
+                              key={day.date}
+                              className="flex min-w-[34px] flex-1 flex-col items-center justify-end gap-1"
+                              title={`${day.date}: เข้าชม ${day.views} · ดูช่าง ${day.techViews} · โทร/คัดลอก ${day.phoneClicks + day.phoneCopies}`}
+                            >
+                              <span className="text-[10px] font-semibold text-slate-700 tabular-nums">
+                                {day.views}
+                              </span>
+                              <div className="flex h-24 w-full max-w-[32px] items-end rounded-t-md bg-gray-100">
+                                <div
+                                  className="w-full rounded-t-md bg-[#1E3A8A] transition-all"
+                                  style={{ height: `${heightPct}%` }}
+                                />
+                              </div>
+                              <span className="text-[10px] text-gray-500 tabular-nums">
+                                {shortDate}
+                              </span>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Top Categories & Top Zones */}
+                  <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+                    <div className="rounded-xl border border-gray-200 p-4">
+                      <h3 className="text-sm font-bold text-slate-900">สายงานที่ถูกค้นหามากที่สุด</h3>
+                      {analyticsSummary.topCategories.length === 0 ? (
+                        <p className="py-4 text-center text-xs text-gray-500">ยังไม่มีสถิติการค้นหา</p>
+                      ) : (
+                        <div className="mt-3 space-y-2.5">
+                          {analyticsSummary.topCategories.map((item) => {
+                            const label =
+                              CATEGORY_MAP[item.id as keyof typeof CATEGORY_MAP]?.shortLabel ||
+                              item.id;
+                            const pct = Math.max(8, Math.round((item.count / maxCatCount) * 100));
+                            return (
+                              <div key={item.id} className="space-y-1">
+                                <div className="flex items-center justify-between text-xs">
+                                  <span className="font-medium text-gray-800">{label}</span>
+                                  <span className="font-semibold text-slate-900 tabular-nums">
+                                    {item.count.toLocaleString('th-TH')} ครั้ง
+                                  </span>
+                                </div>
+                                <div className="h-1.5 w-full overflow-hidden rounded-full bg-gray-100">
+                                  <div
+                                    className="h-full rounded-full bg-sky-600"
+                                    style={{ width: `${pct}%` }}
+                                  />
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="rounded-xl border border-gray-200 p-4">
+                      <h3 className="text-sm font-bold text-slate-900">โซนพื้นที่ที่ถูกค้นหามากที่สุด</h3>
+                      {analyticsSummary.topZones.length === 0 ? (
+                        <p className="py-4 text-center text-xs text-gray-500">ยังไม่มีสถิติการค้นหาโซน</p>
+                      ) : (
+                        <div className="mt-3 space-y-2.5">
+                          {analyticsSummary.topZones.map((item) => {
+                            const label = zoneLabelMap[item.id] || item.id;
+                            const pct = Math.max(8, Math.round((item.count / maxZoneCount) * 100));
+                            return (
+                              <div key={item.id} className="space-y-1">
+                                <div className="flex items-center justify-between text-xs">
+                                  <span className="font-medium text-gray-800">{label}</span>
+                                  <span className="font-semibold text-slate-900 tabular-nums">
+                                    {item.count.toLocaleString('th-TH')} ครั้ง
+                                  </span>
+                                </div>
+                                <div className="h-1.5 w-full overflow-hidden rounded-full bg-gray-100">
+                                  <div
+                                    className="h-full rounded-full bg-emerald-600"
+                                    style={{ width: `${pct}%` }}
+                                  />
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Top 10 Technicians */}
+                  <div className="overflow-hidden rounded-xl border border-gray-200">
+                    <div className="border-b border-gray-100 bg-gray-50 px-4 py-3">
+                      <h3 className="text-sm font-bold text-slate-900">
+                        ช่าง / ทีมช่างที่มีผู้สนใจมากที่สุด (Top 10)
+                      </h3>
+                    </div>
+                    <div className="overflow-x-auto">
+                      <table className="w-full min-w-[520px] divide-y divide-gray-200 text-left text-xs">
+                        <thead className="bg-white font-semibold text-gray-600">
+                          <tr>
+                            <th className="px-4 py-2.5">ชื่อช่าง / ทีมช่าง</th>
+                            <th className="px-4 py-2.5 text-right">ดูโปรไฟล์</th>
+                            <th className="px-4 py-2.5 text-right">กดโทร</th>
+                            <th className="px-4 py-2.5 text-right">คัดลอกเบอร์</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-gray-100">
+                          {analyticsSummary.topTechs.length === 0 ? (
+                            <tr>
+                              <td colSpan={4} className="px-4 py-6 text-center text-gray-500">
+                                ยังไม่มีสถิติการเข้าดูโปรไฟล์ช่าง
+                              </td>
+                            </tr>
+                          ) : (
+                            analyticsSummary.topTechs.map((item) => (
+                              <tr key={item.techId} className="hover:bg-gray-50/70">
+                                <td className="px-4 py-2.5 font-semibold text-slate-900">
+                                  {item.techName}
+                                </td>
+                                <td className="px-4 py-2.5 text-right tabular-nums text-sky-800">
+                                  {item.views.toLocaleString('th-TH')}
+                                </td>
+                                <td className="px-4 py-2.5 text-right tabular-nums text-emerald-700 font-semibold">
+                                  {item.phoneClicks.toLocaleString('th-TH')}
+                                </td>
+                                <td className="px-4 py-2.5 text-right tabular-nums text-gray-700">
+                                  {item.phoneCopies.toLocaleString('th-TH')}
+                                </td>
+                              </tr>
+                            ))
+                          )}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                </>
+              );
+            })()}
+          </div>
+        )}
+      </section>
+
       {/* Technician Management Table */}
       <section className="mt-8 overflow-hidden rounded-xl border border-gray-200 bg-white">
         <div className="flex flex-col gap-3 border-b border-gray-200 px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
@@ -281,27 +621,23 @@ export function AdminView({
                       <td className="px-4 py-3.5 whitespace-nowrap">
                         {onUpdateTechLevel ? (
                           <div className="flex flex-col items-start gap-1">
-                            <select
-                              aria-label={`ระดับช่าง ${tech.name}`}
-                              value={techLevel}
-                              onChange={(e) =>
-                                onUpdateTechLevel(
-                                  tech.id,
-                                  Number(e.target.value) as TechnicianLevel
-                                )
+                            <CustomSelect
+                              ariaLabel={`ระดับช่าง ${tech.name}`}
+                              sheetTitle={`ปรับระดับช่าง: ${tech.name}`}
+                              value={String(techLevel)}
+                              onChange={(val) =>
+                                onUpdateTechLevel(tech.id, Number(val) as TechnicianLevel)
                               }
-                              className={`rounded-lg border px-2 py-1 text-xs font-semibold focus:border-sky-600 focus:outline-none ${levelMeta.badgeClass}`}
-                            >
-                              {TECHNICIAN_LEVELS.map((tier) => (
-                                <option key={tier.level} value={tier.level}>
-                                  {tier.shortLabel} (
-                                  {tier.maxCategories === Infinity
+                              options={TECHNICIAN_LEVELS.map((tier) => ({
+                                value: String(tier.level),
+                                label: tier.shortLabel,
+                                sublabel:
+                                  tier.maxCategories === Infinity
                                     ? 'ไม่จำกัด'
-                                    : `${tier.maxCategories} สาย`}
-                                  )
-                                </option>
-                              ))}
-                            </select>
+                                    : `${tier.maxCategories} สาย`,
+                              }))}
+                              className={`min-w-[116px] rounded-lg border px-2 py-1 text-xs font-semibold focus:border-sky-600 focus:outline-none ${levelMeta.badgeClass}`}
+                            />
                             {techRatingById[tech.id] ? (
                               <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
                                 <span className="inline-flex items-center gap-0.5 font-semibold text-amber-700 tabular-nums">
