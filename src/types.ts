@@ -84,6 +84,7 @@ export interface JobPost {
 export interface JobApplication {
   id: string;
   jobId: string;
+  jobOwnerUid?: string;
   technicianId: string;
   technicianName: string;
   technicianPhone?: string;

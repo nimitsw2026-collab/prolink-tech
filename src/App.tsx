@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { Suspense, lazy, useEffect, useRef, useState } from 'react';
 import { CheckCircle2, Info, Lock, X } from 'lucide-react';
 import {
   User as FirebaseUser,
@@ -18,17 +18,11 @@ import {
   where,
   writeBatch,
 } from 'firebase/firestore';
-import { AdminView } from './components/AdminView';
-import { AuthModal } from './components/AuthModal';
 import { CustomerView } from './components/CustomerView';
 import { Footer } from './components/Footer';
-import { JobApplicantsModal } from './components/JobApplicantsModal';
 import { MobileBottomNav, MobileNavTab } from './components/MobileBottomNav';
 import { Navbar } from './components/Navbar';
-import { PostJobModal } from './components/PostJobModal';
 import { PWAInstallBanner } from './components/PWAInstallBanner';
-import { TechnicianDetailModal } from './components/TechnicianDetailModal';
-import { TechnicianView } from './components/TechnicianView';
 import { NEW_CATEGORY_SAMPLE_TECHNICIANS } from './data/seed';
 import { auth, db } from './firebase';
 import {
@@ -40,6 +34,38 @@ import {
   TradeCategory,
   UserRole,
 } from './types';
+
+// Code-split secondary views and modals to keep initial homepage bundle lean
+const AdminView = lazy(() =>
+  import('./components/AdminView').then((m) => ({ default: m.AdminView }))
+);
+const TechnicianView = lazy(() =>
+  import('./components/TechnicianView').then((m) => ({ default: m.TechnicianView }))
+);
+const AuthModal = lazy(() =>
+  import('./components/AuthModal').then((m) => ({ default: m.AuthModal }))
+);
+const PostJobModal = lazy(() =>
+  import('./components/PostJobModal').then((m) => ({ default: m.PostJobModal }))
+);
+const JobApplicantsModal = lazy(() =>
+  import('./components/JobApplicantsModal').then((m) => ({ default: m.JobApplicantsModal }))
+);
+const TechnicianDetailModal = lazy(() =>
+  import('./components/TechnicianDetailModal').then((m) => ({ default: m.TechnicianDetailModal }))
+);
+
+const SAMPLES_PERSISTED_KEY = 'prolink_new_category_samples_persisted';
+const MAX_BATCH_OPS = 450;
+const FIRESTORE_IN_CHUNK_SIZE = 10;
+
+function chunkArray<T>(items: T[], size: number): T[][] {
+  const chunks: T[][] = [];
+  for (let i = 0; i < items.length; i += size) {
+    chunks.push(items.slice(i, i + size));
+  }
+  return chunks;
+}
 
 const ADMIN_EMAIL = 'nimitsw2026@gmail.com';
 
@@ -82,8 +108,53 @@ export default function App() {
     jobs: true,
     applications: true,
   });
-  const [dbError, setDbError] = useState<string | null>(null);
+  const [listenerErrors, setListenerErrors] = useState<{
+    technicians: string | null;
+    jobs: string | null;
+    applications: string | null;
+  }>({
+    technicians: null,
+    jobs: null,
+    applications: null,
+  });
+  const [samplesEverPersisted, setSamplesEverPersisted] = useState<boolean>(() => {
+    try {
+      return window.localStorage.getItem(SAMPLES_PERSISTED_KEY) === '1';
+    } catch {
+      return false;
+    }
+  });
   const unsubApplicationsRef = useRef<(() => void) | null>(null);
+  const inFlightRef = useRef<Set<string>>(new Set());
+
+  const dbError = listenerErrors.technicians || listenerErrors.jobs || listenerErrors.applications;
+
+  const setCollectionError = (
+    key: 'technicians' | 'jobs' | 'applications',
+    message: string | null
+  ) => {
+    setListenerErrors((prev) => (prev[key] === message ? prev : { ...prev, [key]: message }));
+  };
+
+  const runWithLock = async <T,>(lockKey: string, task: () => Promise<T>): Promise<T | undefined> => {
+    if (inFlightRef.current.has(lockKey)) return undefined;
+    inFlightRef.current.add(lockKey);
+    try {
+      return await task();
+    } finally {
+      inFlightRef.current.delete(lockKey);
+    }
+  };
+
+  const commitInBatches = async (
+    operations: Array<(batch: ReturnType<typeof writeBatch>) => void>
+  ): Promise<void> => {
+    for (const group of chunkArray(operations, MAX_BATCH_OPS)) {
+      const batch = writeBatch(db);
+      group.forEach((op) => op(batch));
+      await batch.commit();
+    }
+  };
 
   // Modals & notifications
   const [isPostJobOpen, setIsPostJobOpen] = useState(false);
@@ -144,7 +215,7 @@ export default function App() {
       setAuthReady(true);
       if (!currentUser) {
         setApplications([]);
-        setDbError(null);
+        setCollectionError('applications', null);
       }
       if (!isAdminUser(currentUser)) {
         setActiveRole((curr) => (curr === 'admin' ? 'customer' : curr));
@@ -155,7 +226,7 @@ export default function App() {
 
   // Public real-time listeners for technicians and jobs
   useEffect(() => {
-    const handleListenError = (collectionName: string, err: unknown) => {
+    const handleListenError = (collectionName: 'technicians' | 'jobs', err: unknown) => {
       console.error(`Firestore ${collectionName} listener error:`, err);
       const code =
         typeof err === 'object' && err !== null && 'code' in err
@@ -164,13 +235,20 @@ export default function App() {
       const message = err instanceof Error ? err.message : 'ไม่สามารถเชื่อมต่อฐานข้อมูลได้';
       // Do not show permission errors to unauthenticated visitors or raw errors during transient offline retries
       if (code === 'unavailable') {
-        setDbError('ไม่สามารถเชื่อมต่อฐานข้อมูลได้ชั่วคราว กำลังพยายามเชื่อมต่อใหม่อัตโนมัติ...');
+        setCollectionError(
+          collectionName,
+          'ไม่สามารถเชื่อมต่อฐานข้อมูลได้ชั่วคราว กำลังพยายามเชื่อมต่อใหม่อัตโนมัติ...'
+        );
       } else if (code !== 'permission-denied' || Boolean(auth.currentUser)) {
-        setDbError(`เกิดข้อผิดพลาดในการเชื่อมต่อ Firestore (${collectionName}): ${message}`);
+        setCollectionError(
+          collectionName,
+          `เกิดข้อผิดพลาดในการเชื่อมต่อ Firestore (${collectionName}): ${message}`
+        );
       }
       setLoadingMap((prev) => ({ ...prev, [collectionName]: false }));
     };
 
+    const sampleIds = new Set(NEW_CATEGORY_SAMPLE_TECHNICIANS.map((s) => s.id));
     const unsubTechnicians = onSnapshot(
       collection(db, 'technicians'),
       (snapshot) => {
@@ -178,9 +256,17 @@ export default function App() {
           const data = docSnap.data() as Omit<TechnicianProfile, 'id'>;
           return { ...data, id: docSnap.id };
         });
+        if (rows.some((r) => sampleIds.has(r.id))) {
+          setSamplesEverPersisted(true);
+          try {
+            window.localStorage.setItem(SAMPLES_PERSISTED_KEY, '1');
+          } catch {
+            // Ignore storage errors
+          }
+        }
         setTechnicians(sortByDateDesc(rows));
         setLoadingMap((prev) => ({ ...prev, technicians: false }));
-        setDbError(null);
+        setCollectionError('technicians', null);
       },
       (err) => handleListenError('technicians', err)
     );
@@ -194,7 +280,7 @@ export default function App() {
         });
         setJobs(sortByDateDesc(rows));
         setLoadingMap((prev) => ({ ...prev, jobs: false }));
-        setDbError(null);
+        setCollectionError('jobs', null);
       },
       (err) => handleListenError('jobs', err)
     );
@@ -225,7 +311,7 @@ export default function App() {
     if (!authReady || !user) {
       setApplications([]);
       setLoadingMap((prev) => ({ ...prev, applications: false }));
-      setDbError((curr) => (curr && curr.includes('(applications)') ? null : curr));
+      setCollectionError('applications', null);
       return;
     }
 
@@ -241,7 +327,10 @@ export default function App() {
         message.toLowerCase().includes('missing or insufficient permissions');
       setLoadingMap((prev) => ({ ...prev, applications: false }));
       if (!isPermissionError) {
-        setDbError(`เกิดข้อผิดพลาดในการเชื่อมต่อ Firestore (applications): ${message}`);
+        setCollectionError(
+          'applications',
+          `เกิดข้อผิดพลาดในการเชื่อมต่อ Firestore (applications): ${message}`
+        );
       }
     };
 
@@ -258,7 +347,7 @@ export default function App() {
           });
           setApplications(sortByDateDesc(rows));
           setLoadingMap((prev) => ({ ...prev, applications: false }));
-          setDbError((curr) => (curr && curr.includes('(applications)') ? null : curr));
+          setCollectionError('applications', null);
         },
         (err) => {
           setApplications([]);
@@ -275,12 +364,13 @@ export default function App() {
       };
     }
 
-    // Non-admin: listen strictly to own submitted applications and applications on own jobs
+    // Non-admin: listen strictly to own submitted applications and chunked owned-job queries (10 jobs per listener)
     const buckets = new Map<string, JobApplication[]>();
     const unsubs: Array<() => void> = [];
     let resolvedCount = 0;
     const jobIds = myJobIdsKey ? myJobIdsKey.split(',') : [];
-    const totalSources = 1 + jobIds.length;
+    const jobChunks = chunkArray(jobIds, FIRESTORE_IN_CHUNK_SIZE);
+    const totalSources = 1 + jobChunks.length;
 
     const flush = () => {
       const merged = new Map<string, JobApplication>();
@@ -289,7 +379,7 @@ export default function App() {
       });
       setApplications(sortByDateDesc(Array.from(merged.values())));
       setLoadingMap((prev) => ({ ...prev, applications: false }));
-      setDbError((curr) => (curr && curr.includes('(applications)') ? null : curr));
+      setCollectionError('applications', null);
     };
 
     const markResolved = () => {
@@ -317,10 +407,10 @@ export default function App() {
     );
     unsubs.push(unsubMine);
 
-    jobIds.forEach((jobId) => {
-      const key = `job:${jobId}`;
-      const unsubJob = onSnapshot(
-        query(collection(db, 'applications'), where('jobId', '==', jobId)),
+    jobChunks.forEach((chunk, index) => {
+      const key = `jobs:${index}`;
+      const unsubChunk = onSnapshot(
+        query(collection(db, 'applications'), where('jobId', 'in', chunk)),
         (snapshot) => {
           const rows = snapshot.docs.map((docSnap) => {
             const data = docSnap.data() as Omit<JobApplication, 'id'>;
@@ -335,7 +425,7 @@ export default function App() {
           markResolved();
         }
       );
-      unsubs.push(unsubJob);
+      unsubs.push(unsubChunk);
     });
 
     const cleanup = () => {
@@ -395,7 +485,7 @@ export default function App() {
     }
     setApplications([]);
     setActiveTechId('');
-    setDbError(null);
+    setListenerErrors({ technicians: null, jobs: null, applications: null });
     setActiveRole('customer');
     setIsPostJobOpen(false);
     try {
@@ -466,18 +556,20 @@ export default function App() {
       openAuthPrompt('กรุณาเข้าสู่ระบบก่อนลงประกาศหาช่าง', 'postJob');
       return;
     }
-    try {
-      await addDoc(collection(db, 'jobs'), {
-        ...jobData,
-        customerUid: user.uid,
-        status: 'open',
-        createdAt: new Date().toISOString().slice(0, 10),
-      });
-      showToast('ลงประกาศหาช่างเรียบร้อยแล้ว ช่างสามารถเข้ามาสมัครรับงานได้ทันที');
-    } catch (err) {
-      console.error('Error adding job:', err);
-      showToast('ไม่สามารถบันทึกประกาศงานได้ กรุณาตรวจสอบการตั้งค่าสิทธิ์ Firestore', 'warning');
-    }
+    await runWithLock('submitJob', async () => {
+      try {
+        await addDoc(collection(db, 'jobs'), {
+          ...jobData,
+          customerUid: user.uid,
+          status: 'open',
+          createdAt: new Date().toISOString(),
+        });
+        showToast('ลงประกาศหาช่างเรียบร้อยแล้ว ช่างสามารถเข้ามาสมัครรับงานได้ทันที');
+      } catch (err) {
+        console.error('Error adding job:', err);
+        showToast('ไม่สามารถบันทึกประกาศงานได้ กรุณาตรวจสอบการตั้งค่าสิทธิ์ Firestore', 'warning');
+      }
+    });
   };
 
   const handleUpdateJob = async (
@@ -494,20 +586,22 @@ export default function App() {
       showToast('คุณสามารถแก้ไขได้เฉพาะประกาศงานของคุณเองเท่านั้น', 'warning');
       return;
     }
-    try {
-      await updateDoc(doc(db, 'jobs', jobId), {
-        ...jobData,
-        updatedAt: new Date().toISOString().slice(0, 10),
-      });
-      setEditingJob(null);
-      showToast('บันทึกการแก้ไขประกาศงานเรียบร้อยแล้ว');
-    } catch (err) {
-      console.error('Error updating job:', err);
-      showToast(
-        'ไม่สามารถแก้ไขประกาศงานได้ (permission-denied) กรุณาตรวจสอบ Firestore Rules สำหรับ collection "jobs"',
-        'warning'
-      );
-    }
+    await runWithLock(`updateJob:${jobId}`, async () => {
+      try {
+        await updateDoc(doc(db, 'jobs', jobId), {
+          ...jobData,
+          updatedAt: new Date().toISOString(),
+        });
+        setEditingJob(null);
+        showToast('บันทึกการแก้ไขประกาศงานเรียบร้อยแล้ว');
+      } catch (err) {
+        console.error('Error updating job:', err);
+        showToast(
+          'ไม่สามารถแก้ไขประกาศงานได้ (permission-denied) กรุณาตรวจสอบ Firestore Rules สำหรับ collection "jobs"',
+          'warning'
+        );
+      }
+    });
   };
 
   const stripUndefined = (obj: Record<string, unknown>): Record<string, unknown> => {
@@ -635,23 +729,39 @@ export default function App() {
       showToast('โปรไฟล์นี้ได้สมัครรับงานดังกล่าวไว้แล้ว', 'info');
       return;
     }
-    try {
-      await addDoc(collection(db, 'applications'), {
-        jobId,
-        technicianId: technician.id,
-        technicianName: technician.name,
-        technicianPhone: technician.phone,
-        technicianLineId: technician.lineId || '',
-        applicantUid: user.uid,
-        status: 'pending',
-        message,
-        createdAt: new Date().toISOString().slice(0, 10),
-      });
-      showToast(`สมัครรับงานในนาม "${technician.name}" เรียบร้อยแล้ว`);
-    } catch (err) {
-      console.error('Error applying for job:', err);
-      showToast('ไม่สามารถส่งใบสมัครได้ กรุณาตรวจสอบการเชื่อมต่อ Firestore', 'warning');
-    }
+    const targetJob = jobs.find((j) => j.id === jobId);
+    const deterministicAppId = `${jobId}_${technician.id}`;
+    await runWithLock(`apply:${deterministicAppId}`, async () => {
+      try {
+        await setDoc(doc(db, 'applications', deterministicAppId), {
+          jobId,
+          jobOwnerUid: targetJob?.customerUid || '',
+          technicianId: technician.id,
+          technicianName: technician.name,
+          technicianPhone: technician.phone,
+          technicianLineId: technician.lineId || '',
+          applicantUid: user.uid,
+          status: 'pending',
+          message,
+          createdAt: new Date().toISOString(),
+        });
+        showToast(`สมัครรับงานในนาม "${technician.name}" เรียบร้อยแล้ว`);
+      } catch (err) {
+        console.error('Error applying for job:', err);
+        const code =
+          typeof err === 'object' && err !== null && 'code' in err
+            ? String((err as { code: unknown }).code)
+            : '';
+        if (code === 'permission-denied') {
+          showToast(
+            'โปรไฟล์นี้ได้สมัครรับงานนี้แล้ว หรือไม่มีสิทธิ์ส่งใบสมัคร',
+            'info'
+          );
+        } else {
+          showToast('ไม่สามารถส่งใบสมัครได้ กรุณาตรวจสอบการเชื่อมต่อ Firestore', 'warning');
+        }
+      }
+    });
   };
 
   const handleWithdrawApplication = async (applicationId: string) => {
@@ -665,16 +775,18 @@ export default function App() {
       showToast('คุณสามารถยกเลิกได้เฉพาะใบสมัครของตนเองเท่านั้น', 'warning');
       return;
     }
-    try {
-      await deleteDoc(doc(db, 'applications', applicationId));
-      showToast('ยกเลิกการสมัครรับงานเรียบร้อยแล้ว', 'info');
-    } catch (err) {
-      console.error('Error withdrawing application:', err);
-      showToast(
-        'ไม่สามารถยกเลิกใบสมัครได้ (permission-denied) กรุณาตรวจสอบ Firestore Rules สำหรับ collection "applications"',
-        'warning'
-      );
-    }
+    await runWithLock(`withdraw:${applicationId}`, async () => {
+      try {
+        await deleteDoc(doc(db, 'applications', applicationId));
+        showToast('ยกเลิกการสมัครรับงานเรียบร้อยแล้ว', 'info');
+      } catch (err) {
+        console.error('Error withdrawing application:', err);
+        showToast(
+          'ไม่สามารถยกเลิกใบสมัครได้ (permission-denied) กรุณาตรวจสอบ Firestore Rules สำหรับ collection "applications"',
+          'warning'
+        );
+      }
+    });
   };
 
   const handleSelectApplicant = async (job: JobPost, application: JobApplication) => {
@@ -683,36 +795,36 @@ export default function App() {
       showToast('คุณไม่มีสิทธิ์เลือกช่างสำหรับประกาศงานนี้', 'warning');
       return;
     }
-    try {
-      await updateDoc(doc(db, 'jobs', job.id), {
-        selectedApplicationId: application.id,
-        selectedTechnicianId: application.technicianId,
-        selectedTechnicianName: application.technicianName,
-        status: 'closed',
-        updatedAt: new Date().toISOString().slice(0, 10),
-      });
+    await runWithLock(`select:${job.id}`, async () => {
+      const nowIso = new Date().toISOString();
       const relatedApps = applications.filter((a) => a.jobId === job.id);
-      if (relatedApps.length > 0) {
-        try {
-          await Promise.all(
-            relatedApps.map((app) =>
-              updateDoc(doc(db, 'applications', app.id), {
+      try {
+        const ops: Array<(batch: ReturnType<typeof writeBatch>) => void> = [
+          (batch) =>
+            batch.update(doc(db, 'jobs', job.id), {
+              selectedApplicationId: application.id,
+              selectedTechnicianId: application.technicianId,
+              selectedTechnicianName: application.technicianName,
+              status: 'closed',
+              updatedAt: nowIso,
+            }),
+          ...relatedApps.map(
+            (app) => (batch: ReturnType<typeof writeBatch>) =>
+              batch.update(doc(db, 'applications', app.id), {
                 status: app.id === application.id ? 'accepted' : 'rejected',
               })
-            )
-          );
-        } catch (appErr) {
-          console.error('Error updating application statuses:', appErr);
-        }
+          ),
+        ];
+        await commitInBatches(ops);
+        showToast(`เลือก "${application.technicianName}" และปิดรับสมัครงานนี้เรียบร้อยแล้ว`);
+      } catch (err) {
+        console.error('Error selecting applicant:', err);
+        showToast(
+          'ไม่สามารถบันทึกการเลือกช่างได้ (permission-denied) กรุณาตรวจสอบ Firestore Rules สำหรับ "jobs" และ "applications"',
+          'warning'
+        );
       }
-      showToast(`เลือก "${application.technicianName}" และปิดรับสมัครงานนี้เรียบร้อยแล้ว`);
-    } catch (err) {
-      console.error('Error selecting applicant:', err);
-      showToast(
-        'ไม่สามารถบันทึกการเลือกช่างได้ (permission-denied) กรุณาตรวจสอบ Firestore Rules สำหรับ "jobs" และ "applications"',
-        'warning'
-      );
-    }
+    });
   };
 
   const handleUnselectApplicant = async (job: JobPost) => {
@@ -721,48 +833,53 @@ export default function App() {
       showToast('คุณไม่มีสิทธิ์จัดการประกาศงานนี้', 'warning');
       return;
     }
-    try {
-      await updateDoc(doc(db, 'jobs', job.id), {
-        selectedApplicationId: '',
-        selectedTechnicianId: '',
-        selectedTechnicianName: '',
-        status: 'open',
-        updatedAt: new Date().toISOString().slice(0, 10),
-      });
+    await runWithLock(`unselect:${job.id}`, async () => {
+      const nowIso = new Date().toISOString();
       const relatedApps = applications.filter((a) => a.jobId === job.id);
-      if (relatedApps.length > 0) {
-        try {
-          await Promise.all(
-            relatedApps.map((app) =>
-              updateDoc(doc(db, 'applications', app.id), {
+      try {
+        const ops: Array<(batch: ReturnType<typeof writeBatch>) => void> = [
+          (batch) =>
+            batch.update(doc(db, 'jobs', job.id), {
+              selectedApplicationId: '',
+              selectedTechnicianId: '',
+              selectedTechnicianName: '',
+              status: 'open',
+              updatedAt: nowIso,
+            }),
+          ...relatedApps.map(
+            (app) => (batch: ReturnType<typeof writeBatch>) =>
+              batch.update(doc(db, 'applications', app.id), {
                 status: 'pending',
               })
-            )
-          );
-        } catch (appErr) {
-          console.error('Error resetting application statuses:', appErr);
-        }
+          ),
+        ];
+        await commitInBatches(ops);
+        showToast('ยกเลิกการเลือกช่างและเปิดรับสมัครใหม่อีกครั้งแล้ว', 'info');
+      } catch (err) {
+        console.error('Error unselecting applicant:', err);
+        showToast(
+          'ไม่สามารถยกเลิกการเลือกช่างได้ กรุณาตรวจสอบ Firestore Rules สำหรับ "jobs" และ "applications"',
+          'warning'
+        );
       }
-      showToast('ยกเลิกการเลือกช่างและเปิดรับสมัครใหม่อีกครั้งแล้ว', 'info');
-    } catch (err) {
-      console.error('Error unselecting applicant:', err);
-      showToast(
-        'ไม่สามารถยกเลิกการเลือกช่างได้ กรุณาตรวจสอบ Firestore Rules สำหรับ "jobs" และ "applications"',
-        'warning'
-      );
-    }
+    });
   };
 
   const handleUpdateTechStatus = async (id: string, status: ApprovalStatus) => {
     if (!isAdmin) return;
-    try {
-      await updateDoc(doc(db, 'technicians', id), { status });
-      const label = status === 'approved' ? 'อนุมัติโปรไฟล์' : 'ระงับการใช้งาน';
-      showToast(`${label}เรียบร้อยแล้ว ข้อมูลอัปเดตไปยังหน้าลูกค้าทันที`);
-    } catch (err) {
-      console.error('Error updating technician status:', err);
-      showToast('ไม่สามารถอัปเดตสถานะช่างได้', 'warning');
-    }
+    await runWithLock(`techStatus:${id}`, async () => {
+      try {
+        await updateDoc(doc(db, 'technicians', id), {
+          status,
+          updatedAt: new Date().toISOString(),
+        });
+        const label = status === 'approved' ? 'อนุมัติโปรไฟล์' : 'ระงับการใช้งาน';
+        showToast(`${label}เรียบร้อยแล้ว ข้อมูลอัปเดตไปยังหน้าลูกค้าทันที`);
+      } catch (err) {
+        console.error('Error updating technician status:', err);
+        showToast('ไม่สามารถอัปเดตสถานะช่างได้', 'warning');
+      }
+    });
   };
 
   const handleToggleFeatured = async (id: string) => {
@@ -770,18 +887,23 @@ export default function App() {
     const target = technicians.find((t) => t.id === id);
     if (!target) return;
     const nextFeatured = !target.featured;
-    try {
-      await updateDoc(doc(db, 'technicians', id), { featured: nextFeatured });
-      showToast(
-        nextFeatured
-          ? `ตั้ง "${target.name}" เป็นโปรไฟล์แนะนำในหน้าแรกแล้ว`
-          : `ยกเลิกสถานะแนะนำของ "${target.name}" แล้ว`,
-        'info'
-      );
-    } catch (err) {
-      console.error('Error toggling featured:', err);
-      showToast('ไม่สามารถเปลี่ยนสถานะแนะนำได้', 'warning');
-    }
+    await runWithLock(`techFeatured:${id}`, async () => {
+      try {
+        await updateDoc(doc(db, 'technicians', id), {
+          featured: nextFeatured,
+          updatedAt: new Date().toISOString(),
+        });
+        showToast(
+          nextFeatured
+            ? `ตั้ง "${target.name}" เป็นโปรไฟล์แนะนำในหน้าแรกแล้ว`
+            : `ยกเลิกสถานะแนะนำของ "${target.name}" แล้ว`,
+          'info'
+        );
+      } catch (err) {
+        console.error('Error toggling featured:', err);
+        showToast('ไม่สามารถเปลี่ยนสถานะแนะนำได้', 'warning');
+      }
+    });
   };
 
   const handleToggleJobStatus = async (id: string) => {
@@ -793,24 +915,26 @@ export default function App() {
       return;
     }
     const nextStatus = target.status === 'open' ? 'closed' : 'open';
-    try {
-      await updateDoc(doc(db, 'jobs', id), {
-        status: nextStatus,
-        updatedAt: new Date().toISOString().slice(0, 10),
-      });
-      showToast(
-        nextStatus === 'closed'
-          ? 'ปิดรับสมัครงานนี้เรียบร้อยแล้ว'
-          : 'เปิดรับสมัครงานนี้อีกครั้งแล้ว',
-        'info'
-      );
-    } catch (err) {
-      console.error('Error toggling job status:', err);
-      showToast(
-        'ไม่สามารถเปลี่ยนสถานะประกาศงานได้ กรุณาตรวจสอบ Firestore Rules สำหรับ "jobs"',
-        'warning'
-      );
-    }
+    await runWithLock(`toggleJob:${id}`, async () => {
+      try {
+        await updateDoc(doc(db, 'jobs', id), {
+          status: nextStatus,
+          updatedAt: new Date().toISOString(),
+        });
+        showToast(
+          nextStatus === 'closed'
+            ? 'ปิดรับสมัครงานนี้เรียบร้อยแล้ว'
+            : 'เปิดรับสมัครงานนี้อีกครั้งแล้ว',
+          'info'
+        );
+      } catch (err) {
+        console.error('Error toggling job status:', err);
+        showToast(
+          'ไม่สามารถเปลี่ยนสถานะประกาศงานได้ กรุณาตรวจสอบ Firestore Rules สำหรับ "jobs"',
+          'warning'
+        );
+      }
+    });
   };
 
   const handleDeleteJob = async (id: string) => {
@@ -821,41 +945,45 @@ export default function App() {
       showToast('คุณสามารถลบได้เฉพาะประกาศงานของคุณเองเท่านั้น', 'warning');
       return;
     }
-    try {
-      const relatedApps = applications.filter((app) => app.jobId === id);
-      if (relatedApps.length > 0) {
-        try {
-          const batch = writeBatch(db);
-          relatedApps.forEach((app) => {
-            batch.delete(doc(db, 'applications', app.id));
-          });
-          await batch.commit();
-        } catch (appErr) {
-          console.error('Error deleting related applications:', appErr);
+    await runWithLock(`deleteJob:${id}`, async () => {
+      try {
+        const relatedApps = applications.filter((app) => app.jobId === id);
+        if (relatedApps.length > 0) {
+          try {
+            await commitInBatches(
+              relatedApps.map(
+                (app) => (batch: ReturnType<typeof writeBatch>) =>
+                  batch.delete(doc(db, 'applications', app.id))
+              )
+            );
+          } catch (appErr) {
+            console.error('Error deleting related applications:', appErr);
+          }
         }
+        await deleteDoc(doc(db, 'jobs', id));
+        if (selectedJobIdForApplicants === id) {
+          setSelectedJobIdForApplicants(null);
+        }
+        showToast('ลบโพสต์งานออกจากระบบเรียบร้อยแล้ว', 'warning');
+      } catch (err) {
+        console.error('Error deleting job:', err);
+        showToast(
+          'ไม่สามารถลบโพสต์งานได้ กรุณาตรวจสอบ Firestore Rules สำหรับ "jobs"',
+          'warning'
+        );
       }
-      await deleteDoc(doc(db, 'jobs', id));
-      if (selectedJobIdForApplicants === id) {
-        setSelectedJobIdForApplicants(null);
-      }
-      showToast('ลบโพสต์งานออกจากระบบเรียบร้อยแล้ว', 'warning');
-    } catch (err) {
-      console.error('Error deleting job:', err);
-      showToast(
-        'ไม่สามารถลบโพสต์งานได้ กรุณาตรวจสอบ Firestore Rules สำหรับ "jobs"',
-        'warning'
-      );
-    }
+    });
   };
 
   const missingNewCategorySamples = NEW_CATEGORY_SAMPLE_TECHNICIANS.filter(
     (sample) => !technicians.some((existing) => existing.id === sample.id)
   );
 
-  // Immediately show sample teams for the 4 new trades on the customer homepage until persisted in Firestore
-  const customerTechnicians = loadingMap.technicians
-    ? technicians
-    : [...technicians, ...missingNewCategorySamples];
+  // Only show preview sample teams before they have ever been persisted in Firestore (avoids resurrecting deleted samples)
+  const customerTechnicians =
+    loadingMap.technicians || samplesEverPersisted
+      ? technicians
+      : [...technicians, ...missingNewCategorySamples];
 
   const handleAddSampleNewCategoryTechs = async () => {
     if (!isAdmin || !user) return;
@@ -863,34 +991,43 @@ export default function App() {
       showToast('มีทีมช่างตัวอย่างทั้ง 4 สายงานใหม่อยู่ในระบบครบแล้ว', 'info');
       return;
     }
-    try {
-      for (const sample of missingNewCategorySamples) {
-        const { id, ...data } = sample;
-        await setDoc(
-          doc(db, 'technicians', id),
-          stripUndefined({
-            ...data,
-            ownerUid: user.uid,
-          })
-        );
-      }
-      showToast(
-        `เพิ่มทีมช่างตัวอย่าง ${missingNewCategorySamples.length} ทีม (Telephone, Fire Alarm, Solar Cell, LED & TV) เรียบร้อยแล้ว`
-      );
-    } catch (err) {
-      const code =
-        typeof err === 'object' && err !== null && 'code' in err
-          ? String((err as { code: unknown }).code)
-          : '';
-      if (code === 'permission-denied') {
+    await runWithLock('addSamples', async () => {
+      try {
+        for (const sample of missingNewCategorySamples) {
+          const { id, ...data } = sample;
+          await setDoc(
+            doc(db, 'technicians', id),
+            stripUndefined({
+              ...data,
+              ownerUid: user.uid,
+              updatedAt: new Date().toISOString(),
+            })
+          );
+        }
+        setSamplesEverPersisted(true);
+        try {
+          window.localStorage.setItem(SAMPLES_PERSISTED_KEY, '1');
+        } catch {
+          // Ignore storage errors
+        }
         showToast(
-          'Firestore Rules ยังไม่อนุญาตให้เขียนข้อมูลใน collection "technicians" กรุณาอัปเดตและ Publish Rules ใน Firebase Console ก่อนกดอีกครั้ง',
-          'warning'
+          `เพิ่มทีมช่างตัวอย่าง ${missingNewCategorySamples.length} ทีม (Telephone, Fire Alarm, Solar Cell, LED & TV) เรียบร้อยแล้ว`
         );
-      } else {
-        showToast(getThaiFirestoreError(err), 'warning');
+      } catch (err) {
+        const code =
+          typeof err === 'object' && err !== null && 'code' in err
+            ? String((err as { code: unknown }).code)
+            : '';
+        if (code === 'permission-denied') {
+          showToast(
+            'Firestore Rules ยังไม่อนุญาตให้เขียนข้อมูลใน collection "technicians" กรุณาอัปเดตและ Publish Rules ใน Firebase Console ก่อนกดอีกครั้ง',
+            'warning'
+          );
+        } else {
+          showToast(getThaiFirestoreError(err), 'warning');
+        }
       }
-    }
+    });
   };
 
   const pendingCount = isAdmin ? technicians.filter((t) => t.status === 'pending').length : 0;
@@ -986,21 +1123,31 @@ export default function App() {
 
         {activeRole === 'technician' &&
           (user ? (
-            <TechnicianView
-              technicians={technicians}
-              currentUserUid={user.uid}
-              isAdmin={isAdmin}
-              activeTechId={activeTechId}
-              onChangeActiveTechId={setActiveTechId}
-              onSaveProfile={handleSaveProfile}
-              jobs={jobs}
-              applications={applications}
-              onApplyJob={handleApplyJob}
-              onWithdrawApplication={handleWithdrawApplication}
-              onNotify={showToast}
-              defaultTab={techDefaultTab}
-              onTabChange={setTechDefaultTab}
-            />
+            <Suspense
+              fallback={
+                <div className="mx-auto max-w-7xl px-4 py-12 sm:px-6 lg:px-8">
+                  <div className="rounded-2xl border border-gray-200 bg-white px-5 py-10 text-center text-sm text-gray-500">
+                    กำลังโหลดหน้าพื้นที่ช่าง...
+                  </div>
+                </div>
+              }
+            >
+              <TechnicianView
+                technicians={technicians}
+                currentUserUid={user.uid}
+                isAdmin={isAdmin}
+                activeTechId={activeTechId}
+                onChangeActiveTechId={setActiveTechId}
+                onSaveProfile={handleSaveProfile}
+                jobs={jobs}
+                applications={applications}
+                onApplyJob={handleApplyJob}
+                onWithdrawApplication={handleWithdrawApplication}
+                onNotify={showToast}
+                defaultTab={techDefaultTab}
+                onTabChange={setTechDefaultTab}
+              />
+            </Suspense>
           ) : (
             <div className="mx-auto max-w-xl px-4 py-16 text-center">
               <div className="rounded-xl border border-gray-200 bg-white p-8 shadow-xs">
@@ -1028,19 +1175,29 @@ export default function App() {
           ))}
 
         {activeRole === 'admin' && isAdmin && (
-          <AdminView
-            technicians={technicians}
-            jobs={jobs}
-            applications={applications}
-            onUpdateTechStatus={handleUpdateTechStatus}
-            onToggleFeatured={handleToggleFeatured}
-            onToggleJobStatus={handleToggleJobStatus}
-            onDeleteJob={handleDeleteJob}
-            onViewJobApplicants={(job) => setSelectedJobIdForApplicants(job.id)}
-            onEditJob={handleRequestEditJob}
-            missingNewCategorySampleCount={missingNewCategorySamples.length}
-            onAddSampleNewCategoryTechs={handleAddSampleNewCategoryTechs}
-          />
+          <Suspense
+            fallback={
+              <div className="mx-auto max-w-7xl px-4 py-12 sm:px-6 lg:px-8">
+                <div className="rounded-2xl border border-gray-200 bg-white px-5 py-10 text-center text-sm text-gray-500">
+                  กำลังโหลดแดชบอร์ดแอดมิน...
+                </div>
+              </div>
+            }
+          >
+            <AdminView
+              technicians={technicians}
+              jobs={jobs}
+              applications={applications}
+              onUpdateTechStatus={handleUpdateTechStatus}
+              onToggleFeatured={handleToggleFeatured}
+              onToggleJobStatus={handleToggleJobStatus}
+              onDeleteJob={handleDeleteJob}
+              onViewJobApplicants={(job) => setSelectedJobIdForApplicants(job.id)}
+              onEditJob={handleRequestEditJob}
+              missingNewCategorySampleCount={missingNewCategorySamples.length}
+              onAddSampleNewCategoryTechs={handleAddSampleNewCategoryTechs}
+            />
+          </Suspense>
         )}
       </main>
 
@@ -1050,46 +1207,54 @@ export default function App() {
         onChangeRole={handleChangeRole}
       />
 
-      <PostJobModal
-        isOpen={isPostJobOpen}
-        onClose={() => {
-          setIsPostJobOpen(false);
-          setEditingJob(null);
-        }}
-        onSubmitJob={handleSubmitJob}
-        editingJob={editingJob}
-        onUpdateJob={handleUpdateJob}
-      />
-
-      <JobApplicantsModal
-        job={selectedJobForApplicants}
-        applications={applications}
-        technicians={customerTechnicians}
-        canManage={Boolean(
-          selectedJobForApplicants &&
-            user &&
-            (isAdmin || selectedJobForApplicants.customerUid === user.uid)
+      <Suspense fallback={null}>
+        {isPostJobOpen && (
+          <PostJobModal
+            isOpen={isPostJobOpen}
+            onClose={() => {
+              setIsPostJobOpen(false);
+              setEditingJob(null);
+            }}
+            onSubmitJob={handleSubmitJob}
+            editingJob={editingJob}
+            onUpdateJob={handleUpdateJob}
+          />
         )}
-        onClose={() => setSelectedJobIdForApplicants(null)}
-        onViewTechnician={(tech) => setViewingTech(tech)}
-        onSelectApplicant={handleSelectApplicant}
-        onUnselectApplicant={handleUnselectApplicant}
-        onEditJob={handleRequestEditJob}
-        onToggleJobStatus={handleToggleJobStatus}
-      />
 
-      <TechnicianDetailModal technician={viewingTech} onClose={() => setViewingTech(null)} />
+        {selectedJobForApplicants && (
+          <JobApplicantsModal
+            job={selectedJobForApplicants}
+            applications={applications}
+            technicians={customerTechnicians}
+            canManage={Boolean(
+              user && (isAdmin || selectedJobForApplicants.customerUid === user.uid)
+            )}
+            onClose={() => setSelectedJobIdForApplicants(null)}
+            onViewTechnician={(tech) => setViewingTech(tech)}
+            onSelectApplicant={handleSelectApplicant}
+            onUnselectApplicant={handleUnselectApplicant}
+            onEditJob={handleRequestEditJob}
+            onToggleJobStatus={handleToggleJobStatus}
+          />
+        )}
 
-      <AuthModal
-        isOpen={isAuthOpen}
-        reasonMessage={authReason}
-        onClose={() => {
-          setIsAuthOpen(false);
-          setAuthReason(null);
-          setPendingAction(null);
-        }}
-        onSuccess={handleAuthSuccess}
-      />
+        {viewingTech && (
+          <TechnicianDetailModal technician={viewingTech} onClose={() => setViewingTech(null)} />
+        )}
+
+        {isAuthOpen && (
+          <AuthModal
+            isOpen={isAuthOpen}
+            reasonMessage={authReason}
+            onClose={() => {
+              setIsAuthOpen(false);
+              setAuthReason(null);
+              setPendingAction(null);
+            }}
+            onSuccess={handleAuthSuccess}
+          />
+        )}
+      </Suspense>
 
       <PWAInstallBanner suppress={activeRole === 'technician' || Boolean(toast)} />
 

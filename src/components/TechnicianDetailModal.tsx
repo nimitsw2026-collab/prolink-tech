@@ -23,10 +23,27 @@ export function TechnicianDetailModal({ technician, onClose }: TechnicianDetailM
       setCopied(true);
       setTimeout(() => setCopied(false), 2000);
     } catch {
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
+      try {
+        const tempInput = document.createElement('textarea');
+        tempInput.value = technician.phone;
+        tempInput.setAttribute('readonly', '');
+        tempInput.style.position = 'absolute';
+        tempInput.style.left = '-9999px';
+        document.body.appendChild(tempInput);
+        tempInput.select();
+        const ok = document.execCommand('copy');
+        document.body.removeChild(tempInput);
+        if (ok) {
+          setCopied(true);
+          setTimeout(() => setCopied(false), 2000);
+        }
+      } catch {
+        setCopied(false);
+      }
     }
   };
+
+  const portfolioList = Array.isArray(technician.portfolio) ? technician.portfolio : [];
 
   return (
     <div
@@ -152,17 +169,17 @@ export function TechnicianDetailModal({ technician, onClose }: TechnicianDetailM
             <div className="flex items-baseline justify-between">
               <h3 className="text-sm font-bold text-gray-900">ตัวอย่างผลงานที่ผ่านมา</h3>
               <span className="text-xs text-gray-500 tabular-nums">
-                {technician.portfolio.length} รายการ
+                {portfolioList.length} รายการ
               </span>
             </div>
 
-            {technician.portfolio.length === 0 ? (
+            {portfolioList.length === 0 ? (
               <p className="mt-3 rounded-lg bg-gray-50 px-4 py-6 text-center text-sm text-gray-500">
                 ยังไม่มีรูปภาพผลงานที่เพิ่มไว้
               </p>
             ) : (
               <div className="mt-3 grid grid-cols-1 gap-4 sm:grid-cols-2">
-                {technician.portfolio.map((item) => (
+                {portfolioList.map((item) => (
                   <div
                     key={item.id}
                     className="overflow-hidden rounded-lg border border-gray-200 bg-white"

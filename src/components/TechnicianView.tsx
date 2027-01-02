@@ -357,7 +357,7 @@ export function TechnicianView({
           status: 'approved',
           featured: false,
           ownerUid: currentUserUid,
-          updatedAt: new Date().toISOString().slice(0, 10),
+          updatedAt: new Date().toISOString(),
         }
       : {
           ...activeProfile,
@@ -373,7 +373,7 @@ export function TechnicianView({
           avatarUrl: avatarUrl || '',
           portfolio,
           ownerUid: activeProfile.ownerUid || currentUserUid,
-          updatedAt: new Date().toISOString().slice(0, 10),
+          updatedAt: new Date().toISOString(),
         };
 
     try {
