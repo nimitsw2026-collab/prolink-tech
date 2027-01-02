@@ -47,6 +47,7 @@ import {
   normalizeTechnicianLevel,
 } from '../data/levels';
 import {
+  ChatRoom,
   EscrowPayment,
   GeoPoint,
   JobApplication,
@@ -64,6 +65,7 @@ import {
   TechnicianType,
   TradeCategory,
 } from '../types';
+import { getJobChatRoomId, getTechSupportRoomId } from '../utils/chat';
 import { ESCROW_STATUS_META } from '../utils/escrow';
 import { KYC_STATUS_META } from '../utils/kyc';
 import { getMilestoneSummaryLabel } from '../utils/milestones';
@@ -130,6 +132,9 @@ interface TechnicianViewProps {
   onNotify?: (text: string, tone?: 'success' | 'info' | 'warning') => void;
   defaultTab?: 'profile' | 'jobs' | 'applied' | 'kyc' | 'upgrade';
   onTabChange?: (tab: 'profile' | 'jobs' | 'applied' | 'kyc' | 'upgrade') => void;
+  chatRooms?: ChatRoom[];
+  onOpenJobChat?: (job: JobPost) => void;
+  onOpenSupportChat?: (draftText?: string) => void;
 }
 
 const STATUS_LABEL: Record<TechnicianProfile['status'], { text: string; className: string }> = {
@@ -163,11 +168,20 @@ export function TechnicianView({
   onNotify,
   defaultTab = 'profile',
   onTabChange,
+  chatRooms = [],
+  onOpenJobChat,
+  onOpenSupportChat,
 }: TechnicianViewProps) {
   const [activeTab, setActiveTab] = useState<'profile' | 'jobs' | 'applied' | 'kyc' | 'upgrade'>(
     defaultTab
   );
   const [isCreatingNew, setIsCreatingNew] = useState(false);
+
+  const supportUnreadCount = useMemo(() => {
+    if (!currentUserUid) return 0;
+    const roomId = getTechSupportRoomId(currentUserUid);
+    return chatRooms.find((r) => r.id === roomId)?.unreadByTechnician || 0;
+  }, [chatRooms, currentUserUid]);
 
   const switchTab = (tab: 'profile' | 'jobs' | 'applied' | 'kyc' | 'upgrade') => {
     setActiveTab(tab);
@@ -868,6 +882,22 @@ export function TechnicianView({
                 สร้างโปรไฟล์ใหม่
               </button>
             ))}
+
+          {onOpenSupportChat && (
+            <button
+              type="button"
+              onClick={() => onOpenSupportChat()}
+              className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg border border-sky-300 bg-sky-50 px-3.5 py-2 text-sm font-semibold text-sky-900 transition-colors hover:bg-sky-100"
+            >
+              <MessageSquare className="h-4 w-4" />
+              ติดต่อแอดมิน
+              {supportUnreadCount > 0 && (
+                <span className="rounded bg-red-600 px-1.5 py-0.5 text-[10px] font-bold text-white tabular-nums">
+                  {supportUnreadCount > 99 ? '99+' : supportUnreadCount}
+                </span>
+              )}
+            </button>
+          )}
         </div>
       </div>
 
@@ -2385,6 +2415,30 @@ export function TechnicianView({
                                   {milestone ? 'จัดการงวด 30/40/30' : 'ดูติดตามงาน 30/40/30'}
                                 </button>
                               </>
+                            );
+                          })()}
+
+                        {isAccepted &&
+                          job &&
+                          onOpenJobChat &&
+                          (() => {
+                            const unread =
+                              chatRooms.find((r) => r.id === getJobChatRoomId(job.id))
+                                ?.unreadByTechnician || 0;
+                            return (
+                              <button
+                                type="button"
+                                onClick={() => onOpenJobChat(job)}
+                                className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg border border-sky-300 bg-sky-50 px-3.5 py-2 text-xs font-semibold text-sky-900 transition-colors hover:bg-sky-100"
+                              >
+                                <MessageSquare className="h-3.5 w-3.5" />
+                                แชตกับลูกค้า
+                                {unread > 0 && (
+                                  <span className="rounded bg-red-600 px-1.5 py-0.5 text-[10px] font-bold text-white tabular-nums">
+                                    {unread > 99 ? '99+' : unread}
+                                  </span>
+                                )}
+                              </button>
                             );
                           })()}
 

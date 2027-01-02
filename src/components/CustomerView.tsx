@@ -12,6 +12,7 @@ import {
   LocateFixed,
   Lock,
   MapPin,
+  MessageSquare,
   Paintbrush,
   Pencil,
   Plus,
@@ -44,6 +45,7 @@ import {
   getTechnicianLevelMeta,
 } from '../data/levels';
 import {
+  ChatRoom,
   EscrowPayment,
   GeoPoint,
   JobApplication,
@@ -53,6 +55,7 @@ import {
   TechnicianProfile,
   TradeCategory,
 } from '../types';
+import { getCustomerSupportRoomId, getJobChatRoomId } from '../utils/chat';
 import { ESCROW_STATUS_META } from '../utils/escrow';
 import { getMilestoneSummaryLabel } from '../utils/milestones';
 import {
@@ -90,6 +93,9 @@ interface CustomerViewProps {
   onOpenEscrow?: (job: JobPost) => void;
   milestones?: MilestoneRecord[];
   onOpenMilestone?: (job: JobPost) => void;
+  chatRooms?: ChatRoom[];
+  onOpenJobChat?: (job: JobPost) => void;
+  onOpenSupportChat?: (draftText?: string) => void;
   totalViews?: number | null;
   onTrackSearch?: (params: {
     category: 'all' | TradeCategory;
@@ -122,10 +128,18 @@ export function CustomerView({
   onOpenEscrow,
   milestones = [],
   onOpenMilestone,
+  chatRooms = [],
+  onOpenJobChat,
+  onOpenSupportChat,
   totalViews = null,
   onTrackSearch,
   onTrackNearbyClick,
 }: CustomerViewProps) {
+  const supportUnreadCount = useMemo(() => {
+    if (!currentUserUid) return 0;
+    const roomId = getCustomerSupportRoomId(currentUserUid);
+    return chatRooms.find((r) => r.id === roomId)?.unreadByCustomer || 0;
+  }, [chatRooms, currentUserUid]);
   const [searchInput, setSearchInput] = useState('');
   const [appliedQuery, setAppliedQuery] = useState('');
   const [selectedMainCategory, setSelectedMainCategory] = useState<'all' | MainCategoryId>('all');
@@ -1037,14 +1051,31 @@ export function CustomerView({
                 )}
               </p>
             </div>
-            <button
-              type="button"
-              onClick={onOpenPostJob}
-              className="inline-flex items-center gap-1.5 self-start whitespace-nowrap rounded-lg bg-blue-900 px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-blue-800 sm:self-auto"
-            >
-              <Plus className="h-4 w-4" />
-              โพสต์งานใหม่
-            </button>
+            <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
+              {currentUserUid && onOpenSupportChat && (
+                <button
+                  type="button"
+                  onClick={() => onOpenSupportChat()}
+                  className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg border border-blue-200 bg-blue-50 px-3.5 py-2 text-sm font-semibold text-blue-900 transition-colors hover:bg-blue-100"
+                >
+                  <MessageSquare className="h-4 w-4" />
+                  ติดต่อแอดมิน
+                  {supportUnreadCount > 0 && (
+                    <span className="rounded bg-red-600 px-1.5 py-0.5 text-[10px] font-bold text-white tabular-nums">
+                      {supportUnreadCount > 99 ? '99+' : supportUnreadCount}
+                    </span>
+                  )}
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={onOpenPostJob}
+                className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg bg-blue-900 px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-blue-800"
+              >
+                <Plus className="h-4 w-4" />
+                โพสต์งานใหม่
+              </button>
+            </div>
           </div>
 
           <div className="mt-6 space-y-4">
@@ -1160,6 +1191,26 @@ export function CustomerView({
                           </button>
                         );
                       })()}
+                      {hasSelection && onOpenJobChat && (() => {
+                        const unread =
+                          chatRooms.find((r) => r.id === getJobChatRoomId(job.id))
+                            ?.unreadByCustomer || 0;
+                        return (
+                          <button
+                            type="button"
+                            onClick={() => onOpenJobChat(job)}
+                            className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg border border-sky-300 bg-sky-50 px-3 py-2 text-xs font-semibold text-sky-900 transition-colors hover:bg-sky-100"
+                          >
+                            <MessageSquare className="h-3.5 w-3.5" />
+                            แชตกับช่าง
+                            {unread > 0 && (
+                              <span className="rounded bg-red-600 px-1.5 py-0.5 text-[10px] font-bold text-white tabular-nums">
+                                {unread > 99 ? '99+' : unread}
+                              </span>
+                            )}
+                          </button>
+                        );
+                      })()}
                       {hasSelection && onOpenEscrow && (() => {
                         const escrow = escrowPayments.find((e) => e.jobId === job.id);
                         if (!escrow) return null;
@@ -1266,14 +1317,31 @@ export function CustomerView({
               รายการงานที่เปิดรับสมัครอยู่ ช่างและทีมช่างสามารถสลับไปหน้าช่างเพื่อกดสมัครรับงานได้ทันที
             </p>
           </div>
-          <button
-            type="button"
-            onClick={onOpenPostJob}
-            className="inline-flex items-center gap-1.5 self-start rounded-lg bg-sky-600 px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-sky-700 whitespace-nowrap sm:self-auto"
-          >
-            <Plus className="h-4 w-4" />
-            โพสต์งานใหม่
-          </button>
+          <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
+            {currentUserUid && myJobs.length === 0 && onOpenSupportChat && (
+              <button
+                type="button"
+                onClick={() => onOpenSupportChat()}
+                className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg border border-blue-200 bg-blue-50 px-3.5 py-2 text-sm font-semibold text-blue-900 transition-colors hover:bg-blue-100"
+              >
+                <MessageSquare className="h-4 w-4" />
+                ติดต่อแอดมิน
+                {supportUnreadCount > 0 && (
+                  <span className="rounded bg-red-600 px-1.5 py-0.5 text-[10px] font-bold text-white tabular-nums">
+                    {supportUnreadCount > 99 ? '99+' : supportUnreadCount}
+                  </span>
+                )}
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={onOpenPostJob}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-sky-600 px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-sky-700 whitespace-nowrap"
+            >
+              <Plus className="h-4 w-4" />
+              โพสต์งานใหม่
+            </button>
+          </div>
         </div>
 
         {openJobs.length === 0 ? (

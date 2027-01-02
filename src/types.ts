@@ -380,6 +380,43 @@ export interface MembershipOrder {
   updatedAt: string;
 }
 
+export type ChatRoomType = 'job_pair' | 'support_customer' | 'support_tech';
+
+export type ChatSenderRole = 'customer' | 'technician' | 'admin';
+
+export interface ChatRoom {
+  id: string; // deterministic: job_{jobId} | support_c_{uid} | support_t_{uid}
+  type: ChatRoomType;
+  title: string;
+  jobId?: string;
+  jobTitle?: string;
+  hasDispute?: boolean;
+  customerUid?: string;
+  customerName?: string;
+  technicianId?: string;
+  technicianOwnerUid?: string;
+  technicianName?: string;
+  lastMessageText?: string;
+  lastMessageSenderRole?: ChatSenderRole;
+  lastMessageAt?: string;
+  unreadByCustomer?: number;
+  unreadByTechnician?: number;
+  unreadByAdmin?: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ChatMessage {
+  id: string;
+  roomId: string;
+  senderUid: string;
+  senderRole: ChatSenderRole;
+  senderName: string;
+  text: string;
+  attachment?: MilestoneFileRef;
+  createdAt: string;
+}
+
 export interface ToastMessage {
   id: string;
   text: string;

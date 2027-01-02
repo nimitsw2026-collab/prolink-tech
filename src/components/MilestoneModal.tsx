@@ -10,6 +10,7 @@ import {
   Info,
   Loader2,
   Lock,
+  MessageSquare,
   QrCode,
   ShieldCheck,
   Star,
@@ -99,6 +100,8 @@ export interface MilestoneModalProps {
   ) => Promise<boolean>;
   onOpenReview?: () => void;
   hasReviewed?: boolean;
+  onOpenJobChat?: (job: JobPost) => void;
+  onOpenAdminChat?: (draftText?: string) => void;
   onNotify?: (text: string, tone?: 'success' | 'info' | 'warning') => void;
 }
 
@@ -159,6 +162,8 @@ export function MilestoneModal({
   onAdminResolveDispute,
   onOpenReview,
   hasReviewed = false,
+  onOpenJobChat,
+  onOpenAdminChat,
   onNotify,
 }: MilestoneModalProps) {
   const [totalAmountInput, setTotalAmountInput] = useState(
@@ -314,14 +319,26 @@ export function MilestoneModal({
                 {job.title} · ช่าง: {milestone?.technicianName || job.selectedTechnicianName}
               </p>
             </div>
-            <button
-              type="button"
-              onClick={onClose}
-              aria-label="ปิดหน้าต่าง"
-              className="rounded-lg p-1.5 text-blue-100 hover:bg-white/15 hover:text-white"
-            >
-              <X className="h-5 w-5" />
-            </button>
+            <div className="flex shrink-0 items-center gap-1.5">
+              {onOpenJobChat && (
+                <button
+                  type="button"
+                  onClick={() => onOpenJobChat(job)}
+                  className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg border border-white/25 bg-white/10 px-2.5 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-white/20"
+                >
+                  <MessageSquare className="h-3.5 w-3.5" />
+                  <span className="hidden sm:inline">แชตประจำงาน</span>
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={onClose}
+                aria-label="ปิดหน้าต่าง"
+                className="rounded-lg p-1.5 text-blue-100 hover:bg-white/15 hover:text-white"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
           </div>
 
           {/* Body */}
@@ -772,6 +789,22 @@ export function MilestoneModal({
                         )}
                       </div>
                     </div>
+                    {viewerRole !== 'admin' && onOpenAdminChat && (
+                      <div className="mt-3">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onOpenAdminChat(
+                              `ติดตามคำร้องแจ้งปัญหางาน "${job.title}": `
+                            )
+                          }
+                          className="inline-flex items-center gap-1.5 rounded-lg border border-red-300 bg-white px-3 py-1.5 text-xs font-semibold text-red-800 hover:bg-red-100"
+                        >
+                          <MessageSquare className="h-3.5 w-3.5" />
+                          แชตติดต่อแอดมินโดยตรง
+                        </button>
+                      </div>
+                    )}
                     {viewerRole === 'admin' && (
                       <div className="mt-3 space-y-2 border-t border-red-200 pt-3">
                         <textarea
@@ -1542,6 +1575,20 @@ export function MilestoneModal({
                           >
                             ยกเลิก
                           </button>
+                          {onOpenAdminChat && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                onOpenAdminChat(
+                                  `ขอแอดมินช่วยตรวจสอบงาน "${job.title}": ${disputeReason.trim()}`
+                                )
+                              }
+                              className="inline-flex items-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50 px-3 py-1.5 text-xs font-semibold text-blue-900 hover:bg-blue-100"
+                            >
+                              <MessageSquare className="h-3.5 w-3.5" />
+                              แชตคุยกับแอดมิน
+                            </button>
+                          )}
                         </div>
                       </div>
                     )}

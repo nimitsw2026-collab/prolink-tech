@@ -12,6 +12,7 @@ import {
   deleteDoc,
   deleteField,
   doc,
+  increment,
   onSnapshot,
   query,
   setDoc,
@@ -42,6 +43,8 @@ import {
 } from './utils/analytics';
 import {
   ApprovalStatus,
+  ChatRoom,
+  ChatSenderRole,
   EscrowPayment,
   EscrowSettings,
   GeoPoint,
@@ -61,6 +64,13 @@ import {
   TradeCategory,
   UserRole,
 } from './types';
+import {
+  getCustomerSupportRoomId,
+  getJobChatRoomId,
+  getRoomUnreadCount,
+  getTechSupportRoomId,
+  notifyNewChatMessage,
+} from './utils/chat';
 import { calculateEscrowSplit } from './utils/escrow';
 import { calculateMilestoneSplit, calculatePlatformFee } from './utils/milestones';
 import type { ReviewModalTarget } from './components/ReviewModal';
@@ -94,6 +104,9 @@ const EscrowModal = lazy(() =>
 );
 const MilestoneModal = lazy(() =>
   import('./components/MilestoneModal').then((m) => ({ default: m.MilestoneModal }))
+);
+const ChatModal = lazy(() =>
+  import('./components/ChatModal').then((m) => ({ default: m.ChatModal }))
 );
 
 const SAMPLES_PERSISTED_KEY = 'prolink_new_category_samples_persisted';
@@ -152,6 +165,9 @@ export default function App() {
   const [milestones, setMilestones] = useState<MilestoneRecord[]>([]);
   const [membershipOrders, setMembershipOrders] = useState<MembershipOrder[]>([]);
   const [platformPayment, setPlatformPayment] = useState<PlatformPaymentSettings | null>(null);
+  const [chatRooms, setChatRooms] = useState<ChatRoom[]>([]);
+  const [activeChatRoomId, setActiveChatRoomId] = useState<string | null>(null);
+  const [chatInitialDraft, setChatInitialDraft] = useState('');
   const [totalViews, setTotalViews] = useState<number | null>(null);
   const [analyticsSummary, setAnalyticsSummary] = useState<AdminAnalyticsSummary | null>(null);
   const [cookieConsentAnswered, setCookieConsentAnswered] = useState<boolean>(() =>
@@ -181,6 +197,10 @@ export default function App() {
   });
   const unsubApplicationsRef = useRef<(() => void) | null>(null);
   const inFlightRef = useRef<Set<string>>(new Set());
+  const prevChatUnreadRef = useRef<Map<string, number>>(new Map());
+  const didInitChatRef = useRef(false);
+  const activeChatRoomIdRef = useRef<string | null>(null);
+  activeChatRoomIdRef.current = activeChatRoomId;
 
   const dbError = listenerErrors.technicians || listenerErrors.jobs || listenerErrors.applications;
 
@@ -701,6 +721,126 @@ export default function App() {
     };
   }, [authReady, user?.uid, isAdmin]);
 
+  // Authenticated-only real-time listeners for 3-channel chat_rooms
+  useEffect(() => {
+    if (!authReady || !user) {
+      setChatRooms([]);
+      prevChatUnreadRef.current = new Map();
+      didInitChatRef.current = false;
+      return;
+    }
+
+    const handleChatSnapshotRows = (rows: ChatRoom[]) => {
+      const sorted = [...rows].sort((a, b) =>
+        (b.lastMessageAt || b.updatedAt || '').localeCompare(a.lastMessageAt || a.updatedAt || '')
+      );
+      if (didInitChatRef.current) {
+        sorted.forEach((room) => {
+          const viewerRole: ChatSenderRole =
+            isAdmin && activeRole === 'admin'
+              ? 'admin'
+              : room.type === 'support_customer'
+              ? 'customer'
+              : room.type === 'support_tech'
+              ? 'technician'
+              : room.customerUid === user.uid
+              ? 'customer'
+              : isAdmin
+              ? 'admin'
+              : 'technician';
+          const nextUnread = getRoomUnreadCount(room, viewerRole);
+          const prevUnread = prevChatUnreadRef.current.get(room.id) || 0;
+          if (nextUnread > prevUnread && activeChatRoomIdRef.current !== room.id) {
+            notifyNewChatMessage(
+              `ข้อความใหม่ · ${room.title}`,
+              room.lastMessageText || 'มีข้อความใหม่ในห้องแชต ProLink-Tech'
+            );
+          }
+          prevChatUnreadRef.current.set(room.id, nextUnread);
+        });
+      } else {
+        sorted.forEach((room) => {
+          const viewerRole: ChatSenderRole =
+            isAdmin && activeRole === 'admin'
+              ? 'admin'
+              : room.type === 'support_customer'
+              ? 'customer'
+              : room.type === 'support_tech'
+              ? 'technician'
+              : room.customerUid === user.uid
+              ? 'customer'
+              : isAdmin
+              ? 'admin'
+              : 'technician';
+          prevChatUnreadRef.current.set(room.id, getRoomUnreadCount(room, viewerRole));
+        });
+        didInitChatRef.current = true;
+      }
+      setChatRooms(sorted);
+    };
+
+    if (isAdmin) {
+      const unsubAllChats = onSnapshot(
+        collection(db, 'chat_rooms'),
+        (snapshot) => {
+          const rows = snapshot.docs.map((docSnap) => ({
+            ...(docSnap.data() as Omit<ChatRoom, 'id'>),
+            id: docSnap.id,
+          }));
+          handleChatSnapshotRows(rows);
+        },
+        () => {
+          setChatRooms([]);
+        }
+      );
+      return () => unsubAllChats();
+    }
+
+    const buckets = new Map<string, ChatRoom[]>();
+    const flushRooms = () => {
+      const merged = new Map<string, ChatRoom>();
+      buckets.forEach((list) => list.forEach((item) => merged.set(item.id, item)));
+      handleChatSnapshotRows(Array.from(merged.values()));
+    };
+
+    const unsubAsCustomer = onSnapshot(
+      query(collection(db, 'chat_rooms'), where('customerUid', '==', user.uid)),
+      (snapshot) => {
+        const rows = snapshot.docs.map((docSnap) => ({
+          ...(docSnap.data() as Omit<ChatRoom, 'id'>),
+          id: docSnap.id,
+        }));
+        buckets.set('customer', rows);
+        flushRooms();
+      },
+      () => {
+        buckets.delete('customer');
+        flushRooms();
+      }
+    );
+
+    const unsubAsTech = onSnapshot(
+      query(collection(db, 'chat_rooms'), where('technicianOwnerUid', '==', user.uid)),
+      (snapshot) => {
+        const rows = snapshot.docs.map((docSnap) => ({
+          ...(docSnap.data() as Omit<ChatRoom, 'id'>),
+          id: docSnap.id,
+        }));
+        buckets.set('tech', rows);
+        flushRooms();
+      },
+      () => {
+        buckets.delete('tech');
+        flushRooms();
+      }
+    );
+
+    return () => {
+      unsubAsCustomer();
+      unsubAsTech();
+    };
+  }, [authReady, user?.uid, isAdmin, activeRole]);
+
   // Stable key of job IDs owned by the signed-in non-admin user (for scoped application queries)
   const myJobIdsKey =
     user && !isAdmin
@@ -898,6 +1038,11 @@ export default function App() {
     setMilestones([]);
     setMembershipOrders([]);
     setPlatformPayment(null);
+    setChatRooms([]);
+    setActiveChatRoomId(null);
+    setChatInitialDraft('');
+    prevChatUnreadRef.current = new Map();
+    didInitChatRef.current = false;
     setMilestoneJobId(null);
     setActiveTechId('');
     setListenerErrors({ technicians: null, jobs: null, applications: null });
@@ -2490,6 +2635,17 @@ export default function App() {
           disputeAt: nowIso,
           updatedAt: nowIso,
         });
+        const jobRoomId = getJobChatRoomId(milestone.jobId);
+        if (chatRooms.some((r) => r.id === jobRoomId)) {
+          try {
+            await updateDoc(doc(db, 'chat_rooms', jobRoomId), {
+              hasDispute: true,
+              updatedAt: nowIso,
+            });
+          } catch {
+            // Safely ignore if chat rules are not yet published
+          }
+        }
         showToast('ส่งเรื่องแจ้งปัญหาให้แอดมินช่วยตรวจสอบเรียบร้อยแล้ว', 'info');
         return true;
       } catch (err) {
@@ -2525,6 +2681,17 @@ export default function App() {
           });
         }
         await updateDoc(doc(db, 'milestones', milestone.id), updatePayload);
+        const jobRoomId = getJobChatRoomId(milestone.jobId);
+        if (chatRooms.some((r) => r.id === jobRoomId)) {
+          try {
+            await updateDoc(doc(db, 'chat_rooms', jobRoomId), {
+              hasDispute: false,
+              updatedAt: nowIso,
+            });
+          } catch {
+            // Safely ignore if chat rules are not yet published
+          }
+        }
         showToast(
           outcome === 'close'
             ? 'ปิดข้อพิพาทและปิดงานเรียบร้อยแล้ว เปิดสิทธิ์รีวิว 2 ทางแล้ว'
@@ -2680,6 +2847,267 @@ export default function App() {
     return Boolean(res);
   };
 
+  // --- 3-Channel Chat System Handlers ---
+  const getChatErrorText = (err: unknown, fallback: string): string => {
+    const code =
+      typeof err === 'object' && err !== null && 'code' in err
+        ? String((err as { code: unknown }).code)
+        : '';
+    if (code === 'permission-denied') {
+      return 'ยังไม่มีสิทธิ์เข้าใช้งานห้องแชต (permission-denied) กรุณาเพิ่มและ Publish Firestore Rules สำหรับ "chat_rooms"';
+    }
+    return fallback;
+  };
+
+  const resolveChatViewerRole = (room: ChatRoom): ChatSenderRole => {
+    if (!user) return 'customer';
+    if (isAdmin && activeRole === 'admin') return 'admin';
+    if (room.type === 'support_customer') {
+      return room.customerUid === user.uid ? 'customer' : isAdmin ? 'admin' : 'customer';
+    }
+    if (room.type === 'support_tech') {
+      return room.technicianOwnerUid === user.uid ? 'technician' : isAdmin ? 'admin' : 'technician';
+    }
+    if (room.customerUid === user.uid) return 'customer';
+    if (isAdmin) return 'admin';
+    return 'technician';
+  };
+
+  const handleOpenJobChat = async (job: JobPost) => {
+    if (!user) {
+      openAuthPrompt('กรุณาเข้าสู่ระบบก่อนใช้งานห้องแชตประจำงาน', null);
+      return;
+    }
+    const tech = technicians.find((t) => t.id === job.selectedTechnicianId);
+    const appMatch = applications.find((a) => a.id === job.selectedApplicationId);
+    const milestoneMatch = milestones.find((m) => m.jobId === job.id);
+    const techOwnerUid =
+      tech?.ownerUid || appMatch?.applicantUid || milestoneMatch?.technicianOwnerUid || '';
+    const allowed =
+      isAdmin ||
+      job.customerUid === user.uid ||
+      (Boolean(techOwnerUid) && techOwnerUid === user.uid);
+    if (!allowed) {
+      showToast('ห้องแชตนี้เปิดให้เฉพาะลูกค้า ช่างที่ได้รับเลือก และแอดมินเท่านั้น', 'warning');
+      return;
+    }
+    const roomId = getJobChatRoomId(job.id);
+    const existing = chatRooms.find((r) => r.id === roomId);
+    setChatInitialDraft('');
+    if (existing) {
+      setActiveChatRoomId(roomId);
+      return;
+    }
+    const nowIso = new Date().toISOString();
+    try {
+      await setDoc(
+        doc(db, 'chat_rooms', roomId),
+        stripUndefined({
+          type: 'job_pair',
+          jobId: job.id,
+          jobTitle: job.title,
+          title: job.title,
+          customerUid: job.customerUid || user.uid,
+          customerName: job.customerName,
+          technicianId: job.selectedTechnicianId,
+          technicianOwnerUid: techOwnerUid,
+          technicianName: job.selectedTechnicianName || tech?.name || 'ช่างประจำงาน',
+          hasDispute: milestoneMatch?.overallStatus === 'disputed',
+          unreadByCustomer: 0,
+          unreadByTechnician: 0,
+          unreadByAdmin: 0,
+          createdAt: nowIso,
+          updatedAt: nowIso,
+        }),
+        { merge: true }
+      );
+      setActiveChatRoomId(roomId);
+    } catch (err) {
+      console.error('Error opening job chat room:', err);
+      showToast(getChatErrorText(err, 'ไม่สามารถเปิดห้องแชตประจำงานได้'), 'warning');
+    }
+  };
+
+  const handleOpenCustomerSupportChat = async (draftText = '') => {
+    if (!user) {
+      openAuthPrompt('กรุณาเข้าสู่ระบบก่อนติดต่อแอดมินผ่านแชต', null);
+      return;
+    }
+    const roomId = getCustomerSupportRoomId(user.uid);
+    const existing = chatRooms.find((r) => r.id === roomId);
+    setChatInitialDraft(draftText);
+    if (existing) {
+      setActiveChatRoomId(roomId);
+      return;
+    }
+    const customerName =
+      user.displayName?.trim() ||
+      jobs.find((j) => j.customerUid === user.uid)?.customerName ||
+      user.email?.split('@')[0] ||
+      'ลูกค้า';
+    const nowIso = new Date().toISOString();
+    try {
+      await setDoc(
+        doc(db, 'chat_rooms', roomId),
+        stripUndefined({
+          type: 'support_customer',
+          title: `สอบถามแอดมิน · ${customerName}`,
+          customerUid: user.uid,
+          customerName,
+          unreadByCustomer: 0,
+          unreadByTechnician: 0,
+          unreadByAdmin: 0,
+          createdAt: nowIso,
+          updatedAt: nowIso,
+        }),
+        { merge: true }
+      );
+      setActiveChatRoomId(roomId);
+    } catch (err) {
+      console.error('Error opening customer support chat:', err);
+      showToast(getChatErrorText(err, 'ไม่สามารถเปิดแชตติดต่อแอดมินได้'), 'warning');
+    }
+  };
+
+  const handleOpenTechSupportChat = async (draftText = '') => {
+    if (!user) {
+      openAuthPrompt('กรุณาเข้าสู่ระบบก่อนติดต่อแอดมินผ่านแชต', null);
+      return;
+    }
+    const roomId = getTechSupportRoomId(user.uid);
+    const existing = chatRooms.find((r) => r.id === roomId);
+    setChatInitialDraft(draftText);
+    if (existing) {
+      setActiveChatRoomId(roomId);
+      return;
+    }
+    const myTech =
+      technicians.find((t) => t.id === activeTechId && t.ownerUid === user.uid) ||
+      technicians.find((t) => t.ownerUid === user.uid);
+    const technicianName =
+      myTech?.name || user.displayName?.trim() || user.email?.split('@')[0] || 'ช่าง';
+    const nowIso = new Date().toISOString();
+    try {
+      await setDoc(
+        doc(db, 'chat_rooms', roomId),
+        stripUndefined({
+          type: 'support_tech',
+          title: `ติดต่อแอดมิน · ${technicianName}`,
+          technicianId: myTech?.id,
+          technicianOwnerUid: user.uid,
+          technicianName,
+          unreadByCustomer: 0,
+          unreadByTechnician: 0,
+          unreadByAdmin: 0,
+          createdAt: nowIso,
+          updatedAt: nowIso,
+        }),
+        { merge: true }
+      );
+      setActiveChatRoomId(roomId);
+    } catch (err) {
+      console.error('Error opening tech support chat:', err);
+      showToast(getChatErrorText(err, 'ไม่สามารถเปิดแชตติดต่อแอดมินได้'), 'warning');
+    }
+  };
+
+  const handleSendChatMessage = async (
+    room: ChatRoom,
+    text: string,
+    attachment?: MilestoneFileRef
+  ): Promise<boolean> => {
+    if (!user) return false;
+    const senderRole = resolveChatViewerRole(room);
+    const myTech = technicians.find((t) => t.ownerUid === user.uid);
+    const senderName =
+      senderRole === 'admin'
+        ? 'แอดมิน ProLink-Tech'
+        : senderRole === 'technician'
+        ? myTech?.name || room.technicianName || user.displayName || 'ช่าง'
+        : room.customerName || user.displayName || user.email?.split('@')[0] || 'ลูกค้า';
+    const nowIso = new Date().toISOString();
+    const previewText = text || (attachment ? `[ไฟล์แนบ: ${attachment.name}]` : '');
+
+    try {
+      await addDoc(
+        collection(db, 'chat_rooms', room.id, 'messages'),
+        stripUndefined({
+          roomId: room.id,
+          senderUid: user.uid,
+          senderName,
+          senderRole,
+          text,
+          attachment,
+          createdAt: nowIso,
+        })
+      );
+
+      const roomUpdates: Record<string, unknown> = {
+        lastMessageText: previewText.slice(0, 140),
+        lastMessageSenderRole: senderRole,
+        lastMessageAt: nowIso,
+        updatedAt: nowIso,
+      };
+      if (room.type === 'support_customer') {
+        if (senderRole === 'admin') {
+          roomUpdates.unreadByAdmin = 0;
+          roomUpdates.unreadByCustomer = increment(1);
+        } else {
+          roomUpdates.unreadByCustomer = 0;
+          roomUpdates.unreadByAdmin = increment(1);
+        }
+      } else if (room.type === 'support_tech') {
+        if (senderRole === 'admin') {
+          roomUpdates.unreadByAdmin = 0;
+          roomUpdates.unreadByTechnician = increment(1);
+        } else {
+          roomUpdates.unreadByTechnician = 0;
+          roomUpdates.unreadByAdmin = increment(1);
+        }
+      } else {
+        if (senderRole === 'admin') {
+          roomUpdates.unreadByAdmin = 0;
+          roomUpdates.unreadByCustomer = increment(1);
+          roomUpdates.unreadByTechnician = increment(1);
+        } else if (senderRole === 'customer') {
+          roomUpdates.unreadByCustomer = 0;
+          roomUpdates.unreadByTechnician = increment(1);
+          if (room.hasDispute) roomUpdates.unreadByAdmin = increment(1);
+        } else {
+          roomUpdates.unreadByTechnician = 0;
+          roomUpdates.unreadByCustomer = increment(1);
+          if (room.hasDispute) roomUpdates.unreadByAdmin = increment(1);
+        }
+      }
+      await updateDoc(doc(db, 'chat_rooms', room.id), roomUpdates);
+      return true;
+    } catch (err) {
+      console.error('Error sending chat message:', err);
+      showToast(getChatErrorText(err, 'ไม่สามารถส่งข้อความได้ กรุณาลองใหม่อีกครั้ง'), 'warning');
+      return false;
+    }
+  };
+
+  const handleMarkChatRoomRead = async (room: ChatRoom, viewerRole: ChatSenderRole) => {
+    if (!user) return;
+    if (getRoomUnreadCount(room, viewerRole) <= 0) return;
+    const field =
+      viewerRole === 'admin'
+        ? 'unreadByAdmin'
+        : viewerRole === 'customer'
+        ? 'unreadByCustomer'
+        : 'unreadByTechnician';
+    try {
+      await updateDoc(doc(db, 'chat_rooms', room.id), { [field]: 0 });
+    } catch {
+      // Ignore silent read-receipt errors
+    }
+  };
+
+  const activeChatRoom = activeChatRoomId
+    ? chatRooms.find((r) => r.id === activeChatRoomId) || null
+    : null;
+
   const missingNewCategorySamples = NEW_CATEGORY_SAMPLE_TECHNICIANS.filter(
     (sample) => !technicians.some((existing) => existing.id === sample.id)
   );
@@ -2834,6 +3262,9 @@ export default function App() {
             onOpenEscrow={handleOpenEscrow}
             milestones={milestones}
             onOpenMilestone={handleOpenMilestone}
+            chatRooms={chatRooms}
+            onOpenJobChat={handleOpenJobChat}
+            onOpenSupportChat={handleOpenCustomerSupportChat}
             totalViews={totalViews}
             onTrackSearch={trackSearchFilter}
             onTrackNearbyClick={trackNearbyClick}
@@ -2876,6 +3307,9 @@ export default function App() {
                 onNotify={showToast}
                 defaultTab={techDefaultTab}
                 onTabChange={setTechDefaultTab}
+                chatRooms={chatRooms}
+                onOpenJobChat={handleOpenJobChat}
+                onOpenSupportChat={handleOpenTechSupportChat}
               />
             </Suspense>
           ) : (
@@ -2941,6 +3375,12 @@ export default function App() {
               onSavePlatformPayment={handleSavePlatformPayment}
               onApproveMembershipOrder={handleApproveMembershipOrder}
               onRejectMembershipOrder={handleRejectMembershipOrder}
+              chatRooms={chatRooms}
+              onOpenChatRoom={(room) => {
+                setChatInitialDraft('');
+                setActiveChatRoomId(room.id);
+              }}
+              onNotify={showToast}
             />
           </Suspense>
         )}
@@ -3076,6 +3516,44 @@ export default function App() {
                   ? () => handleOpenReviewCustomer(activeMilestoneJob)
                   : undefined
               }
+              onOpenJobChat={handleOpenJobChat}
+              onOpenAdminChat={
+                viewerRole === 'customer'
+                  ? (draft) => handleOpenCustomerSupportChat(draft)
+                  : viewerRole === 'technician'
+                  ? (draft) => handleOpenTechSupportChat(draft)
+                  : undefined
+              }
+              onNotify={showToast}
+            />
+          );
+        })()}
+
+        {activeChatRoom && user && (() => {
+          const viewerRole = resolveChatViewerRole(activeChatRoom);
+          const myTech = technicians.find((t) => t.ownerUid === user.uid);
+          const currentUserName =
+            viewerRole === 'admin'
+              ? 'แอดมิน ProLink-Tech'
+              : viewerRole === 'technician'
+              ? myTech?.name || activeChatRoom.technicianName || user.displayName || 'ช่าง'
+              : activeChatRoom.customerName ||
+                user.displayName ||
+                user.email?.split('@')[0] ||
+                'ลูกค้า';
+          return (
+            <ChatModal
+              room={activeChatRoom}
+              viewerRole={viewerRole}
+              currentUserUid={user.uid}
+              currentUserName={currentUserName}
+              initialDraft={chatInitialDraft}
+              onClose={() => {
+                setActiveChatRoomId(null);
+                setChatInitialDraft('');
+              }}
+              onSendMessage={handleSendChatMessage}
+              onMarkRead={handleMarkChatRoomRead}
               onNotify={showToast}
             />
           );

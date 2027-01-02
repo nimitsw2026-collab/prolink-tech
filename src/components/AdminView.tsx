@@ -8,6 +8,7 @@ import {
   Eye,
   Lock,
   LocateFixed,
+  MessageSquare,
   Monitor,
   Pencil,
   Phone,
@@ -32,6 +33,7 @@ import {
 } from '../data/levels';
 import {
   ApprovalStatus,
+  ChatRoom,
   JobApplication,
   JobPost,
   KycSubmission,
@@ -45,6 +47,7 @@ import {
 import { AdminAnalyticsSummary } from '../utils/analytics';
 import { isMilestoneAwaitingAdmin } from '../utils/milestones';
 import { formatThaiCurrency, formatThaiDate } from '../utils/storage';
+import { AdminChatTab } from './AdminChatTab';
 import { AdminKycPanel } from './AdminKycPanel';
 import { AdminMembershipsTab } from './AdminMembershipsTab';
 import { AdminMilestonesTab } from './AdminMilestonesTab';
@@ -83,6 +86,9 @@ interface AdminViewProps {
   ) => Promise<boolean>;
   onApproveMembershipOrder?: (order: MembershipOrder) => Promise<boolean>;
   onRejectMembershipOrder?: (order: MembershipOrder, reason: string) => Promise<boolean>;
+  chatRooms?: ChatRoom[];
+  onOpenChatRoom?: (room: ChatRoom) => void;
+  onNotify?: (text: string, tone?: 'success' | 'info' | 'warning') => void;
 }
 
 const TECH_STATUS_META: Record<
@@ -121,8 +127,17 @@ export function AdminView({
   onSavePlatformPayment,
   onApproveMembershipOrder,
   onRejectMembershipOrder,
+  chatRooms = [],
+  onOpenChatRoom,
+  onNotify,
 }: AdminViewProps) {
-  const [adminTab, setAdminTab] = useState<'overview' | 'milestones' | 'memberships'>('overview');
+  const [adminTab, setAdminTab] = useState<'overview' | 'milestones' | 'memberships' | 'chat'>(
+    'overview'
+  );
+  const totalAdminUnreadChat = useMemo(
+    () => chatRooms.reduce((sum, room) => sum + (room.unreadByAdmin || 0), 0),
+    [chatRooms]
+  );
   const [statusFilter, setStatusFilter] = useState<'all' | ApprovalStatus>('all');
   const [reviewDirectionFilter, setReviewDirectionFilter] = useState<
     'all' | 'customer_to_tech' | 'tech_to_customer'
@@ -259,7 +274,30 @@ export function AdminView({
             </span>
           )}
         </button>
+        {onOpenChatRoom && (
+          <button
+            type="button"
+            onClick={() => setAdminTab('chat')}
+            className={`flex shrink-0 items-center gap-2 whitespace-nowrap border-b-2 px-4 py-3 text-sm font-semibold transition-colors ${
+              adminTab === 'chat'
+                ? 'border-blue-900 text-blue-900'
+                : 'border-transparent text-gray-500 hover:text-gray-800'
+            }`}
+          >
+            <MessageSquare className="h-4 w-4 shrink-0" />
+            กล่องข้อความ
+            {totalAdminUnreadChat > 0 && (
+              <span className="rounded bg-red-600 px-1.5 py-0.5 text-[10px] font-bold text-white tabular-nums">
+                {totalAdminUnreadChat > 99 ? '99+' : totalAdminUnreadChat}
+              </span>
+            )}
+          </button>
+        )}
       </div>
+
+      {adminTab === 'chat' && onOpenChatRoom && (
+        <AdminChatTab rooms={chatRooms} onOpenRoom={onOpenChatRoom} onNotify={onNotify} />
+      )}
 
       {adminTab === 'milestones' && onOpenMilestone && (
         <AdminMilestonesTab
