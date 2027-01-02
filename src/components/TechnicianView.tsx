@@ -50,6 +50,7 @@ interface TechnicianViewProps {
   onWithdrawApplication?: (applicationId: string) => void;
   onNotify?: (text: string, tone?: 'success' | 'info' | 'warning') => void;
   defaultTab?: 'profile' | 'jobs' | 'applied';
+  onTabChange?: (tab: 'profile' | 'jobs' | 'applied') => void;
 }
 
 const STATUS_LABEL: Record<TechnicianProfile['status'], { text: string; className: string }> = {
@@ -71,9 +72,15 @@ export function TechnicianView({
   onWithdrawApplication,
   onNotify,
   defaultTab = 'profile',
+  onTabChange,
 }: TechnicianViewProps) {
   const [activeTab, setActiveTab] = useState<'profile' | 'jobs' | 'applied'>(defaultTab);
   const [isCreatingNew, setIsCreatingNew] = useState(false);
+
+  const switchTab = (tab: 'profile' | 'jobs' | 'applied') => {
+    setActiveTab(tab);
+    onTabChange?.(tab);
+  };
 
   useEffect(() => {
     setActiveTab(defaultTab);
@@ -481,7 +488,7 @@ export function TechnicianView({
       <div className="mt-6 flex items-center gap-2 overflow-x-auto border-b border-gray-200 scrollbar-none">
         <button
           type="button"
-          onClick={() => setActiveTab('profile')}
+          onClick={() => switchTab('profile')}
           className={`flex shrink-0 items-center gap-2 whitespace-nowrap border-b-2 px-4 py-3 text-sm font-semibold transition-colors ${
             activeTab === 'profile'
               ? 'border-blue-900 text-blue-900'
@@ -493,7 +500,7 @@ export function TechnicianView({
         </button>
         <button
           type="button"
-          onClick={() => setActiveTab('jobs')}
+          onClick={() => switchTab('jobs')}
           className={`flex shrink-0 items-center gap-2 whitespace-nowrap border-b-2 px-4 py-3 text-sm font-semibold transition-colors ${
             activeTab === 'jobs'
               ? 'border-blue-900 text-blue-900'
@@ -508,7 +515,7 @@ export function TechnicianView({
         </button>
         <button
           type="button"
-          onClick={() => setActiveTab('applied')}
+          onClick={() => switchTab('applied')}
           className={`flex shrink-0 items-center gap-2 whitespace-nowrap border-b-2 px-4 py-3 text-sm font-semibold transition-colors ${
             activeTab === 'applied'
               ? 'border-blue-900 text-blue-900'
@@ -1123,7 +1130,7 @@ export function TechnicianView({
           </section>
 
           {/* Sticky Bottom Save Bar */}
-          <div className="sticky bottom-0 z-30 -mx-4 border-t border-gray-200/90 bg-white/95 px-4 py-3.5 shadow-[0_-6px_20px_-6px_rgba(15,23,42,0.1)] backdrop-blur-sm sm:-mx-6 sm:px-6 lg:mx-0 lg:rounded-2xl lg:border lg:px-6">
+          <div className="sticky bottom-[84px] z-30 rounded-2xl border border-gray-200/90 bg-white/95 px-4 py-3 shadow-[0_-6px_20px_-6px_rgba(15,23,42,0.1)] backdrop-blur-sm md:bottom-0 md:-mx-6 md:rounded-none md:border-x-0 md:border-b-0 md:px-6 md:py-3.5 lg:mx-0 lg:rounded-2xl lg:border lg:px-6">
             <div className="flex items-center justify-between gap-4">
               <div className="min-w-0">
                 <p className="truncate text-sm font-semibold text-slate-900">
@@ -1249,7 +1256,7 @@ export function TechnicianView({
                         {alreadyApplied ? (
                           <button
                             type="button"
-                            onClick={() => setActiveTab('applied')}
+                            onClick={() => switchTab('applied')}
                             className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-50 px-4 py-2 text-sm font-semibold text-emerald-700 transition-colors hover:bg-emerald-100"
                           >
                             <CheckCircle2 className="h-4 w-4" />
@@ -1260,7 +1267,7 @@ export function TechnicianView({
                             type="button"
                             onClick={() => {
                               if (!activeProfile) {
-                                setActiveTab('profile');
+                                switchTab('profile');
                                 onNotify?.(
                                   'กรุณาสร้างและบันทึกโปรไฟล์ช่างของคุณก่อนกดสมัครรับงาน',
                                   'info'
@@ -1310,7 +1317,7 @@ export function TechnicianView({
               </p>
               <button
                 type="button"
-                onClick={() => setActiveTab('jobs')}
+                onClick={() => switchTab('jobs')}
                 className="mt-5 rounded-xl bg-blue-900 px-5 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-blue-800"
               >
                 ดูงานที่ลูกค้าโพสต์

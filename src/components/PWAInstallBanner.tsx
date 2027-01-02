@@ -37,7 +37,7 @@ export function PWAInstallBanner({ suppress = false }: PWAInstallBannerProps) {
       <div
         role="region"
         aria-label="ติดตั้งแอป PROLINK-TECH"
-        className="fixed bottom-4 left-4 right-4 z-40 flex items-center gap-3 rounded-2xl border border-gray-200/90 bg-white/95 p-3 shadow-lg shadow-slate-900/10 backdrop-blur-sm sm:left-auto sm:right-5 sm:w-full sm:max-w-sm"
+        className="fixed bottom-24 left-4 right-4 z-40 flex items-center gap-3 rounded-2xl border border-gray-200/90 bg-white/95 p-3 shadow-lg shadow-slate-900/10 backdrop-blur-sm sm:left-auto sm:right-5 sm:w-full sm:max-w-sm md:bottom-4"
       >
         <img
           src="/icon-192x192.png"
@@ -74,7 +74,7 @@ export function PWAInstallBanner({ suppress = false }: PWAInstallBannerProps) {
       <div
         role="region"
         aria-label="วิธีติดตั้งแอป PROLINK-TECH บน iOS"
-        className="fixed bottom-4 left-4 right-4 z-40 flex items-start gap-3 rounded-2xl border border-gray-200/90 bg-white/95 p-3.5 shadow-lg shadow-slate-900/10 backdrop-blur-sm lg:hidden"
+        className="fixed bottom-24 left-4 right-4 z-40 flex items-start gap-3 rounded-2xl border border-gray-200/90 bg-white/95 p-3.5 shadow-lg shadow-slate-900/10 backdrop-blur-sm md:bottom-4 lg:hidden"
       >
         <img
           src="/icon-192x192.png"

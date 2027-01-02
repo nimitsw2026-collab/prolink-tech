@@ -23,6 +23,7 @@ import { AuthModal } from './components/AuthModal';
 import { CustomerView } from './components/CustomerView';
 import { Footer } from './components/Footer';
 import { JobApplicantsModal } from './components/JobApplicantsModal';
+import { MobileBottomNav, MobileNavTab } from './components/MobileBottomNav';
 import { Navbar } from './components/Navbar';
 import { PostJobModal } from './components/PostJobModal';
 import { PWAInstallBanner } from './components/PWAInstallBanner';
@@ -59,6 +60,7 @@ function sortByDateDesc<T extends { createdAt?: string; updatedAt?: string }>(it
 export default function App() {
   const [activeRole, setActiveRole] = useState<UserRole>('customer');
   const [techDefaultTab, setTechDefaultTab] = useState<'profile' | 'jobs' | 'applied'>('profile');
+  const [mobileCustomerSection, setMobileCustomerSection] = useState<'home' | 'search'>('home');
   const [selectedCategory, setSelectedCategory] = useState<'all' | TradeCategory>('all');
 
   // Firebase Auth state
@@ -418,6 +420,9 @@ export default function App() {
       return;
     }
     setActiveRole(role);
+    if (role === 'customer') {
+      setMobileCustomerSection('home');
+    }
     if (role !== 'technician') {
       setTechDefaultTab('profile');
     }
@@ -903,6 +908,32 @@ export default function App() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
+  const handleMobileHome = () => {
+    setMobileCustomerSection('home');
+    setActiveRole('customer');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const handleMobileSearch = () => {
+    setMobileCustomerSection('search');
+    setActiveRole('customer');
+    window.setTimeout(() => {
+      const el = document.getElementById('technician-directory');
+      if (el) {
+        el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }
+    }, 60);
+  };
+
+  const activeMobileTab: MobileNavTab | null =
+    activeRole === 'admin'
+      ? null
+      : activeRole === 'technician'
+      ? techDefaultTab === 'jobs' || techDefaultTab === 'applied'
+        ? 'jobs'
+        : 'profile'
+      : mobileCustomerSection;
+
   return (
     <div className="flex min-h-screen flex-col bg-gray-50 text-slate-900">
       <Navbar
@@ -917,7 +948,7 @@ export default function App() {
         pendingCount={pendingCount}
       />
 
-      <main className="flex-1">
+      <main className="flex-1 pb-24 md:pb-0">
         {dbError && (
           <div className="mx-auto max-w-7xl px-4 pt-4 sm:px-6 lg:px-8">
             <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">
@@ -968,6 +999,7 @@ export default function App() {
               onWithdrawApplication={handleWithdrawApplication}
               onNotify={showToast}
               defaultTab={techDefaultTab}
+              onTabChange={setTechDefaultTab}
             />
           ) : (
             <div className="mx-auto max-w-xl px-4 py-16 text-center">
@@ -1061,12 +1093,20 @@ export default function App() {
 
       <PWAInstallBanner suppress={activeRole === 'technician' || Boolean(toast)} />
 
+      <MobileBottomNav
+        activeTab={activeMobileTab}
+        onSelectHome={handleMobileHome}
+        onSelectSearch={handleMobileSearch}
+        onSelectJobs={handleGoToApplyJobs}
+        onSelectProfile={handleOpenMyProfile}
+      />
+
       {/* Toast Notification */}
       {toast && (
         <div
           role="status"
           aria-live="polite"
-          className="fixed bottom-5 right-5 z-50 flex max-w-sm items-center gap-3 rounded-xl border border-gray-200 bg-white px-4 py-3 text-sm font-medium text-slate-900 shadow-lg"
+          className="fixed bottom-24 left-4 right-4 z-50 flex max-w-sm items-center gap-3 rounded-xl border border-gray-200 bg-white px-4 py-3 text-sm font-medium text-slate-900 shadow-lg sm:left-auto sm:right-5 md:bottom-5"
         >
           {toast.tone === 'success' ? (
             <CheckCircle2 className="h-5 w-5 shrink-0 text-emerald-600" />

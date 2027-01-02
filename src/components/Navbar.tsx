@@ -140,12 +140,36 @@ export function Navbar({
                   </span>
                 </button>
 
+                {isAdmin && (
+                  <button
+                    type="button"
+                    onClick={() => onChangeRole('admin')}
+                    title="แดชบอร์ดแอดมิน"
+                    aria-label="แดชบอร์ดแอดมิน"
+                    className={`relative inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border transition-colors md:hidden ${
+                      activeRole === 'admin'
+                        ? 'border-sky-300 bg-sky-500 text-white'
+                        : 'border-blue-400/50 bg-blue-800/70 text-blue-100 hover:bg-blue-700 hover:text-white'
+                    }`}
+                  >
+                    <ShieldCheck className="h-4 w-4" strokeWidth={2} />
+                    {pendingCount > 0 && (
+                      <span
+                        className="absolute -right-1 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-amber-400 px-1 text-[10px] font-bold text-slate-900 tabular-nums"
+                        aria-hidden="true"
+                      >
+                        {pendingCount}
+                      </span>
+                    )}
+                  </button>
+                )}
+
                 <button
                   type="button"
                   onClick={onOpenProfile}
                   title="จัดการโปรไฟล์ของฉัน"
                   aria-label="จัดการโปรไฟล์ของฉัน"
-                  className={`inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border transition-colors ${
+                  className={`hidden h-8 w-8 shrink-0 items-center justify-center rounded-lg border transition-colors md:inline-flex ${
                     activeRole === 'technician'
                       ? 'border-sky-300 bg-sky-500 text-white'
                       : 'border-blue-400/50 bg-blue-800/70 text-blue-100 hover:bg-blue-700 hover:text-white'
@@ -177,65 +201,6 @@ export function Navbar({
             )}
           </div>
         </div>
-
-        {/* Mobile Role Switcher Row */}
-        <nav
-          aria-label="สลับบทบาทการใช้งานบนมือถือ"
-          className="flex items-center gap-1.5 border-t border-blue-800/70 py-2 md:hidden"
-        >
-          <button
-            type="button"
-            onClick={() => onChangeRole('customer')}
-            aria-current={activeRole === 'customer' ? 'page' : undefined}
-            className={`flex flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg px-2 py-1.5 text-xs font-semibold transition-colors ${
-              activeRole === 'customer'
-                ? 'bg-sky-500 text-white shadow-sm'
-                : 'bg-blue-950/50 text-blue-100 hover:bg-blue-800/80'
-            }`}
-          >
-            <User className="h-3.5 w-3.5 shrink-0" strokeWidth={2} />
-            <span>ลูกค้า</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => onChangeRole('technician')}
-            aria-current={activeRole === 'technician' ? 'page' : undefined}
-            className={`flex flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg px-2 py-1.5 text-xs font-semibold transition-colors ${
-              activeRole === 'technician'
-                ? 'bg-sky-500 text-white shadow-sm'
-                : 'bg-blue-950/50 text-blue-100 hover:bg-blue-800/80'
-            }`}
-          >
-            <Wrench className="h-3.5 w-3.5 shrink-0" strokeWidth={2} />
-            <span>ช่าง</span>
-          </button>
-
-          {isAdmin && (
-            <button
-              type="button"
-              onClick={() => onChangeRole('admin')}
-              aria-current={activeRole === 'admin' ? 'page' : undefined}
-              className={`flex flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg px-2 py-1.5 text-xs font-semibold transition-colors ${
-                activeRole === 'admin'
-                  ? 'bg-sky-500 text-white shadow-sm'
-                  : 'bg-blue-950/50 text-blue-100 hover:bg-blue-800/80'
-              }`}
-            >
-              <ShieldCheck className="h-3.5 w-3.5 shrink-0" strokeWidth={2} />
-              <span>แอดมิน</span>
-              {pendingCount > 0 && (
-                <span
-                  className={`tabular-nums text-[11px] font-semibold ${
-                    activeRole === 'admin' ? 'text-white' : 'text-sky-300'
-                  }`}
-                >
-                  ({pendingCount})
-                </span>
-              )}
-            </button>
-          )}
-        </nav>
       </div>
     </header>
   );

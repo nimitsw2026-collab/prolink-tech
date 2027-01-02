@@ -10,7 +10,7 @@ interface FooterProps {
 export function Footer({ isAdmin, onSelectCategory, onChangeRole }: FooterProps) {
   return (
     <footer className="mt-16 border-t border-blue-950 bg-blue-900 text-blue-100">
-      <div className="mx-auto max-w-7xl px-4 py-10 sm:px-6 lg:px-8">
+      <div className="mx-auto max-w-7xl px-4 pb-28 pt-10 sm:px-6 md:pb-10 lg:px-8">
         <div className="grid grid-cols-1 gap-8 md:grid-cols-3">
           <div>
             <p className="font-display text-lg font-extrabold tracking-tight text-white">

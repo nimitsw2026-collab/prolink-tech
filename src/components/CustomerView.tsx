@@ -256,7 +256,7 @@ export function CustomerView({
       {/* Recommended Technicians Directory */}
       <section
         id="technician-directory"
-        className="mx-auto max-w-7xl px-4 pt-12 sm:px-6 lg:px-8"
+        className="mx-auto max-w-7xl scroll-mt-16 px-4 pt-12 sm:px-6 lg:px-8"
       >
         <div className="flex flex-col gap-2 border-b border-gray-200 pb-4 sm:flex-row sm:items-end sm:justify-between">
           <div>
