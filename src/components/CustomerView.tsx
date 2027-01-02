@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   ArrowRight,
   Building2,
@@ -22,12 +22,20 @@ import {
   User,
   Users,
 } from 'lucide-react';
+import {
+  MAIN_CATEGORIES,
+  MainCategoryId,
+  REGION_ZONES,
+  RegionZoneId,
+  getMainCategoryForTrade,
+  getQuotaForArea,
+  matchesServiceArea,
+} from '../data/filterData';
 import { CATEGORIES, CATEGORY_MAP, IMAGE_ASSETS, UPCOMING_CATEGORIES } from '../data/seed';
 import {
   JobApplication,
   JobPost,
   TechnicianProfile,
-  TechnicianType,
   TradeCategory,
 } from '../types';
 import { formatThaiCurrency, formatThaiDate } from '../utils/storage';
@@ -68,8 +76,63 @@ export function CustomerView({
 }: CustomerViewProps) {
   const [searchInput, setSearchInput] = useState('');
   const [appliedQuery, setAppliedQuery] = useState('');
-  const [selectedType, setSelectedType] = useState<'all' | TechnicianType>('all');
+  const [selectedMainCategory, setSelectedMainCategory] = useState<'all' | MainCategoryId>('all');
+  const [selectedZone, setSelectedZone] = useState<'' | RegionZoneId>('');
+  const [selectedProvince, setSelectedProvince] = useState('');
+  const [selectedDistrict, setSelectedDistrict] = useState('');
   const [confirmDeleteJob, setConfirmDeleteJob] = useState<JobPost | null>(null);
+
+  // Sync parent main category when a sub-category is chosen from outside (e.g. Footer)
+  useEffect(() => {
+    if (selectedCategory === 'all') return;
+    const parentId = getMainCategoryForTrade(selectedCategory);
+    setSelectedMainCategory((curr) => (curr === 'all' || curr === parentId ? parentId : parentId));
+  }, [selectedCategory]);
+
+  const activeMainGroup = useMemo(
+    () => MAIN_CATEGORIES.find((group) => group.id === selectedMainCategory) || null,
+    [selectedMainCategory]
+  );
+
+  const visibleSubCategories = useMemo(() => {
+    if (!activeMainGroup) return CATEGORIES;
+    return activeMainGroup.subCategories.map((id) => CATEGORY_MAP[id]);
+  }, [activeMainGroup]);
+
+  const activeZone = useMemo(
+    () => REGION_ZONES.find((z) => z.id === selectedZone) || null,
+    [selectedZone]
+  );
+
+  const availableProvinces = useMemo(
+    () => (activeZone ? activeZone.provinces : []),
+    [activeZone]
+  );
+
+  const activeProvinceObj = useMemo(
+    () => availableProvinces.find((p) => p.name === selectedProvince) || null,
+    [availableProvinces, selectedProvince]
+  );
+
+  const availableDistricts = useMemo(
+    () => (activeProvinceObj ? activeProvinceObj.districts : []),
+    [activeProvinceObj]
+  );
+
+  const activeQuotaInfo = useMemo(() => {
+    if (!selectedZone || !selectedProvince || !selectedDistrict) return null;
+    return getQuotaForArea(selectedZone, selectedProvince, selectedDistrict, selectedCategory);
+  }, [selectedZone, selectedProvince, selectedDistrict, selectedCategory]);
+
+  const hasActiveFilters = Boolean(
+    appliedQuery ||
+      searchInput.trim() ||
+      selectedMainCategory !== 'all' ||
+      selectedCategory !== 'all' ||
+      selectedZone ||
+      selectedProvince ||
+      selectedDistrict
+  );
 
   const approvedTechnicians = useMemo(
     () => technicians.filter((t) => t.status === 'approved'),
@@ -80,22 +143,40 @@ export function CustomerView({
     const q = appliedQuery.trim().toLowerCase();
     return approvedTechnicians
       .filter((tech) => {
-        if (selectedCategory !== 'all' && !tech.categories.includes(selectedCategory)) {
-          return false;
+        if (selectedCategory !== 'all') {
+          if (!tech.categories.includes(selectedCategory)) return false;
+        } else if (activeMainGroup) {
+          const matchesGroup = tech.categories.some((c) =>
+            activeMainGroup.subCategories.includes(c)
+          );
+          if (!matchesGroup) return false;
         }
-        if (selectedType !== 'all' && tech.type !== selectedType) {
-          return false;
+
+        if (selectedZone) {
+          if (!matchesServiceArea(tech.serviceArea, selectedZone, selectedProvince, selectedDistrict)) {
+            return false;
+          }
         }
+
         if (q) {
           const categoryNames = tech.categories.map((c) => CATEGORY_MAP[c].label).join(' ');
+          const portfolioText = tech.portfolio.map((p) => `${p.title} ${p.description}`).join(' ');
           const haystack =
-            `${tech.name} ${tech.serviceArea} ${tech.bio} ${categoryNames}`.toLowerCase();
+            `${tech.name} ${tech.serviceArea} ${tech.bio} ${categoryNames} ${portfolioText}`.toLowerCase();
           return haystack.includes(q);
         }
         return true;
       })
       .sort((a, b) => Number(b.featured) - Number(a.featured));
-  }, [approvedTechnicians, selectedCategory, selectedType, appliedQuery]);
+  }, [
+    approvedTechnicians,
+    selectedCategory,
+    activeMainGroup,
+    selectedZone,
+    selectedProvince,
+    selectedDistrict,
+    appliedQuery,
+  ]);
 
   const openJobs = useMemo(
     () => jobs.filter((job) => job.status === 'open').slice(0, 6),
@@ -115,6 +196,27 @@ export function CustomerView({
     return map;
   }, [applications]);
 
+  const handleSelectMainCategory = (mainId: MainCategoryId) => {
+    if (selectedMainCategory === mainId) {
+      setSelectedMainCategory('all');
+      onSelectCategory('all');
+    } else {
+      setSelectedMainCategory(mainId);
+      onSelectCategory('all');
+    }
+  };
+
+  const handleZoneChange = (zoneId: '' | RegionZoneId) => {
+    setSelectedZone(zoneId);
+    setSelectedProvince('');
+    setSelectedDistrict('');
+  };
+
+  const handleProvinceChange = (provinceName: string) => {
+    setSelectedProvince(provinceName);
+    setSelectedDistrict('');
+  };
+
   const handleSearch = (e: React.FormEvent) => {
     e.preventDefault();
     setAppliedQuery(searchInput);
@@ -123,8 +225,11 @@ export function CustomerView({
   const handleResetFilters = () => {
     setSearchInput('');
     setAppliedQuery('');
+    setSelectedMainCategory('all');
     onSelectCategory('all');
-    setSelectedType('all');
+    setSelectedZone('');
+    setSelectedProvince('');
+    setSelectedDistrict('');
   };
 
   return (
@@ -167,89 +272,221 @@ export function CustomerView({
         </div>
       </section>
 
-      {/* Search & Filter Panel */}
+      {/* Cascading Search & Area Quota Filter Panel */}
       <section className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
         <div className="-mt-6 rounded-2xl border border-gray-200/80 bg-white p-4 shadow-md shadow-slate-900/5 sm:p-6">
-          <form onSubmit={handleSearch} className="grid grid-cols-1 gap-3 md:grid-cols-12 md:items-center">
-            <div className="relative md:col-span-5">
-              <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" />
-              <input
-                type="text"
-                value={searchInput}
-                onChange={(e) => setSearchInput(e.target.value)}
-                placeholder="ค้นหาทักษะ งานที่ต้องการ หรือพื้นที่..."
-                aria-label="ค้นหาทักษะหรือพื้นที่"
-                className="w-full rounded-xl border border-gray-200 bg-gray-50/70 py-2.5 pl-10 pr-3.5 text-sm text-gray-900 placeholder:text-gray-400 transition-colors focus:border-sky-600 focus:bg-white focus:outline-none"
-              />
+          {/* Top Header & Clear Filters */}
+          <div className="flex items-center justify-between gap-3 border-b border-gray-100 pb-3.5">
+            <p className="text-sm font-bold text-slate-900">ค้นหาช่างและตรวจสอบโควตาพื้นที่</p>
+            <button
+              type="button"
+              onClick={handleResetFilters}
+              disabled={!hasActiveFilters}
+              className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 py-1 text-xs font-medium transition-colors ${
+                hasActiveFilters
+                  ? 'text-sky-700 hover:bg-sky-50 hover:text-sky-800'
+                  : 'cursor-default text-gray-400'
+              }`}
+            >
+              <RotateCcw className="h-3.5 w-3.5 shrink-0" />
+              ล้างตัวกรอง
+            </button>
+          </div>
+
+          <form onSubmit={handleSearch} className="mt-4 space-y-4">
+            {/* Level 1 & 2: Main Category Pill Tabs + Dynamic Sub-category Chips */}
+            <div className="space-y-3">
+              <div
+                role="tablist"
+                aria-label="กลุ่มงานหลัก"
+                className="flex flex-nowrap items-center gap-2 overflow-x-auto pb-0.5 scrollbar-none sm:flex-wrap"
+              >
+                {MAIN_CATEGORIES.map((group) => {
+                  const isActive = selectedMainCategory === group.id;
+                  return (
+                    <button
+                      key={group.id}
+                      type="button"
+                      role="tab"
+                      aria-selected={isActive}
+                      onClick={() => handleSelectMainCategory(group.id)}
+                      className={`shrink-0 whitespace-nowrap rounded-full px-4 py-2 text-xs font-semibold transition-colors sm:text-sm ${
+                        isActive
+                          ? 'bg-[#1E3A8A] text-white shadow-xs'
+                          : 'border border-gray-200 bg-white text-gray-700 hover:border-gray-300 hover:bg-gray-50'
+                      }`}
+                    >
+                      {group.label}
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div className="flex flex-nowrap items-center gap-2 overflow-x-auto pb-0.5 scrollbar-none sm:flex-wrap">
+                <span className="shrink-0 text-xs font-medium text-gray-500">สายงานย่อย:</span>
+                <button
+                  type="button"
+                  onClick={() => onSelectCategory('all')}
+                  className={`shrink-0 whitespace-nowrap rounded-lg px-3 py-1.5 text-xs font-medium transition-colors ${
+                    selectedCategory === 'all'
+                      ? 'bg-sky-50 font-semibold text-[#1E3A8A] ring-1 ring-sky-200'
+                      : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
+                  }`}
+                >
+                  {activeMainGroup ? 'ทั้งหมดในกลุ่มนี้' : 'ทุกสายงาน'}
+                </button>
+                {visibleSubCategories.map((cat) => {
+                  const isSelected = selectedCategory === cat.id;
+                  return (
+                    <button
+                      key={cat.id}
+                      type="button"
+                      onClick={() => {
+                        onSelectCategory(cat.id);
+                        setSelectedMainCategory(getMainCategoryForTrade(cat.id));
+                      }}
+                      className={`shrink-0 whitespace-nowrap rounded-lg px-3 py-1.5 text-xs font-medium transition-colors ${
+                        isSelected
+                          ? 'bg-sky-600 font-semibold text-white'
+                          : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
+                      }`}
+                    >
+                      {cat.shortLabel}
+                    </button>
+                  );
+                })}
+              </div>
             </div>
 
-            <div className="md:col-span-3">
-              <select
-                value={selectedCategory}
-                onChange={(e) => onSelectCategory(e.target.value as 'all' | TradeCategory)}
-                aria-label="เลือกหมวดหมู่ช่าง"
-                className="w-full rounded-xl border border-gray-200 bg-gray-50/70 px-3.5 py-2.5 text-sm text-gray-900 transition-colors focus:border-sky-600 focus:bg-white focus:outline-none"
-              >
-                <option value="all">ทุกหมวดหมู่ ({CATEGORIES.length} สายงาน)</option>
-                {CATEGORIES.map((cat) => (
-                  <option key={cat.id} value={cat.id}>
-                    {cat.label}
+            {/* Level 1-3: Cascading Area Filters with Simulated Quota */}
+            <div className="grid grid-cols-1 gap-3 border-t border-gray-100 pt-4 sm:grid-cols-3">
+              <div>
+                <label
+                  htmlFor="filter-zone"
+                  className="mb-1 block text-xs font-medium text-gray-600"
+                >
+                  1. ภาค / โซน
+                </label>
+                <select
+                  id="filter-zone"
+                  value={selectedZone}
+                  onChange={(e) => handleZoneChange(e.target.value as '' | RegionZoneId)}
+                  className="w-full rounded-xl border border-gray-200 bg-gray-50/70 px-3 py-2.5 text-sm text-gray-900 transition-colors focus:border-sky-600 focus:bg-white focus:outline-none"
+                >
+                  <option value="">ทุกภาค / โซน</option>
+                  {REGION_ZONES.map((zone) => (
+                    <option key={zone.id} value={zone.id}>
+                      {zone.label} (โควตา {zone.maxQuota} คน/สายงาน)
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label
+                  htmlFor="filter-province"
+                  className="mb-1 block text-xs font-medium text-gray-600"
+                >
+                  2. จังหวัด
+                </label>
+                <select
+                  id="filter-province"
+                  value={selectedProvince}
+                  onChange={(e) => handleProvinceChange(e.target.value)}
+                  disabled={!selectedZone}
+                  className="w-full rounded-xl border border-gray-200 bg-gray-50/70 px-3 py-2.5 text-sm text-gray-900 transition-colors focus:border-sky-600 focus:bg-white focus:outline-none disabled:cursor-not-allowed disabled:bg-gray-100 disabled:text-gray-400"
+                >
+                  <option value="">
+                    {selectedZone ? 'ทุกจังหวัดในโซนนี้' : 'กรุณาเลือกภาค/โซนก่อน'}
                   </option>
-                ))}
-              </select>
+                  {availableProvinces.map((prov) => (
+                    <option key={prov.name} value={prov.name}>
+                      {prov.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label
+                  htmlFor="filter-district"
+                  className="mb-1 block text-xs font-medium text-gray-600"
+                >
+                  3. เขต / อำเภอ
+                </label>
+                <select
+                  id="filter-district"
+                  value={selectedDistrict}
+                  onChange={(e) => setSelectedDistrict(e.target.value)}
+                  disabled={!selectedProvince}
+                  className="w-full rounded-xl border border-gray-200 bg-gray-50/70 px-3 py-2.5 text-sm text-gray-900 transition-colors focus:border-sky-600 focus:bg-white focus:outline-none disabled:cursor-not-allowed disabled:bg-gray-100 disabled:text-gray-400"
+                >
+                  <option value="">
+                    {selectedProvince ? 'ทุกเขต/อำเภอ' : 'กรุณาเลือกจังหวัดก่อน'}
+                  </option>
+                  {availableDistricts.map((dist) => {
+                    const q = selectedZone
+                      ? getQuotaForArea(selectedZone, selectedProvince, dist, selectedCategory)
+                      : null;
+                    return (
+                      <option key={dist} value={dist}>
+                        {q ? `${dist} (${q.used}/${q.max} คน)` : dist}
+                      </option>
+                    );
+                  })}
+                </select>
+              </div>
             </div>
 
-            <div className="md:col-span-2">
-              <select
-                value={selectedType}
-                onChange={(e) => setSelectedType(e.target.value as 'all' | TechnicianType)}
-                aria-label="เลือกประเภทช่าง"
-                className="w-full rounded-xl border border-gray-200 bg-gray-50/70 px-3.5 py-2.5 text-sm text-gray-900 transition-colors focus:border-sky-600 focus:bg-white focus:outline-none"
-              >
-                <option value="all">ทุกประเภท</option>
-                <option value="individual">ช่างคนเดียว</option>
-                <option value="team">ทีมช่าง 2-10 คน</option>
-              </select>
-            </div>
+            {/* Subtle inline area quota indicator */}
+            {activeZone && selectedProvince && selectedDistrict && activeQuotaInfo && (
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-gray-50 px-3.5 py-2 text-xs text-gray-700">
+                <span className="inline-flex min-w-0 items-center gap-1.5">
+                  <MapPin className="h-3.5 w-3.5 shrink-0 text-[#1E3A8A]" />
+                  <span className="truncate">
+                    โควตาพื้นที่ <strong className="font-semibold text-slate-900">{selectedDistrict}</strong>
+                    {selectedCategory !== 'all'
+                      ? ` · ${CATEGORY_MAP[selectedCategory].shortLabel}`
+                      : activeMainGroup
+                      ? ` · ${activeMainGroup.label}`
+                      : ''}
+                  </span>
+                </span>
+                <span
+                  className={`shrink-0 font-semibold tabular-nums ${
+                    activeQuotaInfo.isFull ? 'text-red-700' : 'text-emerald-700'
+                  }`}
+                >
+                  {activeQuotaInfo.used}/{activeQuotaInfo.max} คน{' '}
+                  {activeQuotaInfo.isFull
+                    ? '(โควตาเต็มแล้ว)'
+                    : `(ว่างอีก ${activeQuotaInfo.available} ที่)`}
+                </span>
+              </div>
+            )}
 
-            <div className="md:col-span-2">
+            {/* Free-text Search Input & Submit Button */}
+            <div className="flex flex-col gap-2.5 border-t border-gray-100 pt-4 sm:flex-row sm:items-center">
+              <div className="relative min-w-0 flex-1">
+                <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" />
+                <input
+                  type="text"
+                  value={searchInput}
+                  onChange={(e) => setSearchInput(e.target.value)}
+                  placeholder="ค้นหาชื่อช่าง, ทักษะ หรือยี่ห้ออุปกรณ์..."
+                  aria-label="ค้นหาชื่อช่าง ทักษะ หรือยี่ห้ออุปกรณ์"
+                  className="w-full rounded-xl border border-gray-200 bg-gray-50/70 py-2.5 pl-10 pr-3.5 text-sm text-gray-900 placeholder:text-gray-400 transition-colors focus:border-sky-600 focus:bg-white focus:outline-none"
+                />
+              </div>
               <button
                 type="submit"
-                className="flex w-full items-center justify-center gap-2 whitespace-nowrap rounded-xl bg-blue-900 px-5 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-blue-800"
+                className="flex shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-xl bg-[#1E3A8A] px-6 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-blue-800 sm:min-w-[132px]"
               >
+                <Search className="h-4 w-4 shrink-0" />
                 ค้นหา
               </button>
             </div>
           </form>
-
-          {/* Single-row category chips (horizontally scrollable on mobile) */}
-          <div className="mt-4 flex flex-nowrap items-center gap-2 overflow-x-auto border-t border-gray-100 pt-4 scrollbar-none">
-            <button
-              type="button"
-              onClick={() => onSelectCategory('all')}
-              className={`shrink-0 whitespace-nowrap rounded-lg px-3.5 py-1.5 text-xs font-medium transition-colors ${
-                selectedCategory === 'all'
-                  ? 'bg-blue-900 text-white'
-                  : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
-              }`}
-            >
-              ทั้งหมด
-            </button>
-            {CATEGORIES.map((cat) => (
-              <button
-                key={cat.id}
-                type="button"
-                onClick={() => onSelectCategory(cat.id)}
-                className={`shrink-0 whitespace-nowrap rounded-lg px-3.5 py-1.5 text-xs font-medium transition-colors ${
-                  selectedCategory === cat.id
-                    ? 'bg-sky-600 text-white'
-                    : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
-                }`}
-              >
-                {cat.shortLabel}
-              </button>
-            ))}
-          </div>
         </div>
       </section>
 
@@ -267,7 +504,7 @@ export function CustomerView({
           </div>
           <div className="flex items-center gap-3 text-sm text-gray-600">
             <span className="tabular-nums">พบ {filteredTechnicians.length} โปรไฟล์</span>
-            {(appliedQuery || selectedCategory !== 'all' || selectedType !== 'all') && (
+            {hasActiveFilters && (
               <button
                 type="button"
                 onClick={handleResetFilters}
