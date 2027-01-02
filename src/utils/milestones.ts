@@ -1,13 +1,104 @@
 import { getDownloadURL, ref, uploadBytes } from 'firebase/storage';
 import { storage } from '../firebase';
-import { MilestoneFileRef, MilestoneRecord } from '../types';
+import { MilestoneFileRef, MilestoneRecord, PlatformFeeStatus } from '../types';
 
 export const MILESTONE_STAGE1_PERCENT = 30;
 export const MILESTONE_STAGE2_PERCENT = 40;
 export const MILESTONE_STAGE3_PERCENT = 30;
 
+export const PLATFORM_FEE_FREE_THRESHOLD = 3000;
+export const PLATFORM_FEE_CAP_THRESHOLD = 150000;
+export const PLATFORM_FEE_MAX_AMOUNT = 1500;
+export const PLATFORM_FEE_RATE = 0.01;
+
 export const MILESTONE_SAFETY_NOTICE =
   'เพื่อความปลอดภัย กรุณาโอนเงินตรงเข้าบัญชีช่างตามงวดงาน 30/40/30 และอัปโหลดสลิปเข้าระบบทุกครั้งเพื่อให้แอดมินบันทึกเป็นหลักฐาน';
+
+export const PLATFORM_FEE_PROTECTION_NOTICE =
+  'เฉพาะงานที่เปิดผ่านระบบและยืนยันค่าธรรมเนียมแล้วเท่านั้น จึงจะได้รับความคุ้มครองบันทึกหลักฐาน 30/40/30 และนับเป็นประวัติงานเพื่อไต่ระดับ Level';
+
+export interface PlatformFeeCalculation {
+  amount: number;
+  status: PlatformFeeStatus;
+  description: string;
+  badgeText: string | null;
+  isExempt: boolean;
+  isCapped: boolean;
+}
+
+/**
+ * Computes the platform fee paid by the technician for a milestone job:
+ * - < 3,000 THB: 0 THB (exempt / free)
+ * - 3,000 – 149,999 THB: 1% rounded to integer THB
+ * - >= 150,000 THB: 1,500 THB flat cap
+ */
+export function calculatePlatformFee(totalAmount: number): PlatformFeeCalculation {
+  const safeTotal = Math.max(0, Math.round(Number(totalAmount) || 0));
+  if (safeTotal < PLATFORM_FEE_FREE_THRESHOLD) {
+    return {
+      amount: 0,
+      status: 'exempt',
+      description: 'ฟรีค่าธรรมเนียมสำหรับงานต่ำกว่า 3,000 บาท',
+      badgeText: 'ฟรี',
+      isExempt: true,
+      isCapped: false,
+    };
+  }
+  if (safeTotal >= PLATFORM_FEE_CAP_THRESHOLD) {
+    return {
+      amount: PLATFORM_FEE_MAX_AMOUNT,
+      status: 'pending',
+      description: 'เหมาจ่ายสูงสุด 1,500 บาท',
+      badgeText: 'เหมาจ่ายสูงสุด 1,500 บาท',
+      isExempt: false,
+      isCapped: true,
+    };
+  }
+  const fee = Math.round(safeTotal * PLATFORM_FEE_RATE);
+  return {
+    amount: fee,
+    status: 'pending',
+    description: '1% ของมูลค่างาน',
+    badgeText: null,
+    isExempt: false,
+    isCapped: false,
+  };
+}
+
+export const PLATFORM_FEE_STATUS_META: Record<
+  PlatformFeeStatus,
+  { label: string; badgeClass: string }
+> = {
+  exempt: {
+    label: 'ฟรี',
+    badgeClass: 'border-emerald-200 bg-emerald-50 text-emerald-800',
+  },
+  pending: {
+    label: 'รอตรวจ',
+    badgeClass: 'border-amber-300 bg-amber-50 text-amber-900',
+  },
+  paid: {
+    label: 'ชำระแล้ว',
+    badgeClass: 'border-emerald-300 bg-emerald-50 text-emerald-800',
+  },
+};
+
+export function resolveMilestonePlatformFee(record: MilestoneRecord): {
+  amount: number;
+  status: PlatformFeeStatus;
+  calc: PlatformFeeCalculation;
+} {
+  const calc = calculatePlatformFee(record.totalAmount);
+  const amount =
+    typeof record.platformFee === 'number' ? record.platformFee : calc.amount;
+  const status: PlatformFeeStatus =
+    amount === 0
+      ? 'exempt'
+      : record.platformFeeStatus === 'paid'
+      ? 'paid'
+      : 'pending';
+  return { amount, status, calc };
+}
 
 export function calculateMilestoneSplit(totalAmount: number): {
   totalAmount: number;
@@ -105,7 +196,10 @@ export function getMilestoneSummaryLabel(record: MilestoneRecord): {
 }
 
 export function isMilestoneAwaitingAdmin(record: MilestoneRecord): boolean {
-  return getMilestoneSummaryLabel(record).needsAdmin;
+  const fee = resolveMilestonePlatformFee(record);
+  const feeNeedsCheck =
+    fee.amount > 0 && fee.status === 'pending' && Boolean(record.platformFeeSlip);
+  return getMilestoneSummaryLabel(record).needsAdmin || feeNeedsCheck;
 }
 
 export function isSafeStorageUrl(url: string | undefined): boolean {

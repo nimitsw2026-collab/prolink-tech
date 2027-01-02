@@ -1,15 +1,23 @@
 import { useMemo, useState } from 'react';
 import {
   AlertTriangle,
+  Banknote,
   CheckCircle2,
   Clock,
+  ExternalLink,
   Eye,
+  FileText,
+  Loader2,
   ShieldCheck,
+  X,
 } from 'lucide-react';
 import { JobPost, MilestoneRecord } from '../types';
 import {
+  PLATFORM_FEE_STATUS_META,
   getMilestoneSummaryLabel,
   isMilestoneAwaitingAdmin,
+  isSafeStorageUrl,
+  resolveMilestonePlatformFee,
 } from '../utils/milestones';
 import { formatThaiCurrency, formatThaiDate } from '../utils/storage';
 
@@ -19,20 +27,35 @@ interface AdminMilestonesTabProps {
   milestones: MilestoneRecord[];
   jobs: JobPost[];
   onOpenMilestone: (job: JobPost) => void;
+  onAdminVerifyPlatformFee?: (
+    milestone: MilestoneRecord,
+    alsoVerifyStage1?: boolean,
+    adminNote?: string
+  ) => Promise<boolean>;
 }
 
 export function AdminMilestonesTab({
   milestones,
   jobs,
   onOpenMilestone,
+  onAdminVerifyPlatformFee,
 }: AdminMilestonesTabProps) {
   const [filter, setFilter] = useState<MilestoneFilter>('awaiting_admin');
+  const [busyFeeId, setBusyFeeId] = useState<string | null>(null);
+  const [lightboxUrl, setLightboxUrl] = useState<string | null>(null);
 
-  const counts = useMemo(() => {
+  const stats = useMemo(() => {
+    const now = new Date();
+    const curYear = now.getFullYear();
+    const curMonth = now.getMonth();
+
     let awaiting = 0;
     let disputed = 0;
     let inProgress = 0;
     let completed = 0;
+    let feeThisMonth = 0;
+    let feeAllTime = 0;
+
     milestones.forEach((m) => {
       if (m.overallStatus === 'disputed') disputed += 1;
       if (isMilestoneAwaitingAdmin(m)) awaiting += 1;
@@ -41,8 +64,25 @@ export function AdminMilestonesTab({
       } else {
         inProgress += 1;
       }
+      const fee = resolveMilestonePlatformFee(m);
+      if (fee.status === 'paid' && fee.amount > 0) {
+        feeAllTime += fee.amount;
+        const paidDateStr = m.platformFeeVerifiedAt || m.updatedAt;
+        const d = paidDateStr ? new Date(paidDateStr) : null;
+        if (d && d.getFullYear() === curYear && d.getMonth() === curMonth) {
+          feeThisMonth += fee.amount;
+        }
+      }
     });
-    return { awaiting, disputed, inProgress, completed, all: milestones.length };
+    return {
+      awaiting,
+      disputed,
+      inProgress,
+      completed,
+      all: milestones.length,
+      feeThisMonth,
+      feeAllTime,
+    };
   }, [milestones]);
 
   const filtered = useMemo(() => {
@@ -62,22 +102,34 @@ export function AdminMilestonesTab({
   return (
     <div className="mt-6 space-y-5 pb-24 md:pb-0">
       {/* KPI strip */}
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
         <div className="rounded-xl border border-amber-200 bg-amber-50/70 p-4">
           <p className="text-xs font-medium text-amber-800">รอแอดมินตรวจสอบ</p>
-          <p className="mt-1 text-2xl font-bold text-amber-900 tabular-nums">{counts.awaiting}</p>
+          <p className="mt-1 text-2xl font-bold text-amber-900 tabular-nums">{stats.awaiting}</p>
         </div>
         <div className="rounded-xl border border-red-200 bg-red-50/70 p-4">
           <p className="text-xs font-medium text-red-800">มีข้อพิพาท</p>
-          <p className="mt-1 text-2xl font-bold text-red-900 tabular-nums">{counts.disputed}</p>
+          <p className="mt-1 text-2xl font-bold text-red-900 tabular-nums">{stats.disputed}</p>
         </div>
         <div className="rounded-xl border border-sky-200 bg-sky-50/70 p-4">
           <p className="text-xs font-medium text-sky-800">กำลังดำเนินงาน</p>
-          <p className="mt-1 text-2xl font-bold text-blue-900 tabular-nums">{counts.inProgress}</p>
+          <p className="mt-1 text-2xl font-bold text-blue-900 tabular-nums">{stats.inProgress}</p>
         </div>
         <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-4">
           <p className="text-xs font-medium text-emerald-800">ปิดงานสมบูรณ์</p>
-          <p className="mt-1 text-2xl font-bold text-emerald-900 tabular-nums">{counts.completed}</p>
+          <p className="mt-1 text-2xl font-bold text-emerald-900 tabular-nums">{stats.completed}</p>
+        </div>
+        <div className="col-span-2 rounded-xl border border-blue-200 bg-blue-50/70 p-4 lg:col-span-1">
+          <p className="flex items-center gap-1 text-xs font-medium text-blue-900">
+            <Banknote className="h-3.5 w-3.5 shrink-0" />
+            ยอดค่าธรรมเนียมเดือนนี้
+          </p>
+          <p className="mt-1 text-2xl font-bold text-blue-900 tabular-nums">
+            {formatThaiCurrency(stats.feeThisMonth)}
+          </p>
+          <p className="mt-0.5 text-[11px] text-blue-800/80 tabular-nums">
+            สะสมทั้งหมด {formatThaiCurrency(stats.feeAllTime)}
+          </p>
         </div>
       </div>
 
@@ -90,17 +142,17 @@ export function AdminMilestonesTab({
               ตรวจงวดงาน 30/40/30 (Admin-Assisted)
             </h2>
             <p className="text-xs text-gray-500">
-              ตรวจสอบสลิปโอนตรงเข้าบัญชีช่าง รูปหน้างาน เอกสารประกัน ข้อพิพาท และกดรับทราบ/ปิดงาน
+              ตรวจสอบสลิปโอนตรงเข้าบัญชีช่าง รูปหน้างาน สลิปค่าธรรมเนียมแพลตฟอร์ม และกดรับทราบ/ปิดงาน
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-1 rounded-lg bg-gray-100 p-1">
             {(
               [
-                { id: 'awaiting_admin', label: `รอตรวจ (${counts.awaiting})` },
-                { id: 'disputed', label: `ข้อพิพาท (${counts.disputed})` },
-                { id: 'in_progress', label: `กำลังทำ (${counts.inProgress})` },
-                { id: 'completed', label: `ปิดแล้ว (${counts.completed})` },
-                { id: 'all', label: `ทั้งหมด (${counts.all})` },
+                { id: 'awaiting_admin', label: `รอตรวจ (${stats.awaiting})` },
+                { id: 'disputed', label: `ข้อพิพาท (${stats.disputed})` },
+                { id: 'in_progress', label: `กำลังทำ (${stats.inProgress})` },
+                { id: 'completed', label: `ปิดแล้ว (${stats.completed})` },
+                { id: 'all', label: `ทั้งหมด (${stats.all})` },
               ] as const
             ).map((tab) => (
               <button
@@ -125,6 +177,7 @@ export function AdminMilestonesTab({
               <tr>
                 <th className="px-5 py-3">งาน / คู่สัญญา</th>
                 <th className="px-4 py-3">ยอดแบ่งงวด 30/40/30</th>
+                <th className="px-4 py-3">ค่าธรรมเนียมแพลตฟอร์ม</th>
                 <th className="px-4 py-3">ความคืบหน้าหลักฐาน</th>
                 <th className="px-4 py-3">สถานะ</th>
                 <th className="px-5 py-3 text-right">ตรวจสอบ</th>
@@ -133,7 +186,7 @@ export function AdminMilestonesTab({
             <tbody className="divide-y divide-gray-100">
               {filtered.length === 0 ? (
                 <tr>
-                  <td colSpan={5} className="px-5 py-10 text-center text-sm text-gray-500">
+                  <td colSpan={6} className="px-5 py-10 text-center text-sm text-gray-500">
                     ไม่มีรายการงวดงานในหมวดที่เลือก
                   </td>
                 </tr>
@@ -141,6 +194,11 @@ export function AdminMilestonesTab({
                 filtered.map((m) => {
                   const job = jobs.find((j) => j.id === m.jobId);
                   const summary = getMilestoneSummaryLabel(m);
+                  const fee = resolveMilestonePlatformFee(m);
+                  const feeMeta = PLATFORM_FEE_STATUS_META[fee.status];
+                  const slip = m.platformFeeSlip;
+                  const slipSafe = isSafeStorageUrl(slip?.url);
+
                   return (
                     <tr key={m.id} className="hover:bg-gray-50/60">
                       <td className="px-5 py-3.5">
@@ -160,6 +218,69 @@ export function AdminMilestonesTab({
                           {formatThaiCurrency(m.stage1Amount)} / {formatThaiCurrency(m.stage2Amount)}{' '}
                           / {formatThaiCurrency(m.stage3Amount)}
                         </p>
+                      </td>
+                      <td className="px-4 py-3.5 text-xs">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="font-bold text-slate-900 tabular-nums">
+                            {fee.amount === 0 ? '0 บ.' : formatThaiCurrency(fee.amount)}
+                          </span>
+                          <span
+                            className={`rounded border px-1.5 py-0.5 text-[10px] font-bold leading-none ${feeMeta.badgeClass}`}
+                          >
+                            {feeMeta.label}
+                          </span>
+                        </div>
+                        {slip && slipSafe && (
+                          <div className="mt-1.5 flex items-center gap-2">
+                            {slip.contentType === 'application/pdf' ? (
+                              <a
+                                href={slip.url}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="inline-flex items-center gap-1 text-[11px] font-semibold text-blue-900 hover:underline"
+                              >
+                                <FileText className="h-3.5 w-3.5 text-red-600" />
+                                สลิป PDF
+                                <ExternalLink className="h-3 w-3" />
+                              </a>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => setLightboxUrl(slip.url)}
+                                className="overflow-hidden rounded border border-gray-200 hover:border-sky-500"
+                                title="คลิกเพื่อขยายสลิปค่าธรรมเนียม"
+                              >
+                                <img
+                                  src={slip.url}
+                                  alt="สลิปค่าธรรมเนียม"
+                                  className="h-9 w-9 object-cover"
+                                />
+                              </button>
+                            )}
+                            {fee.status === 'pending' && onAdminVerifyPlatformFee && (
+                              <button
+                                type="button"
+                                disabled={busyFeeId === m.id}
+                                onClick={async () => {
+                                  setBusyFeeId(m.id);
+                                  try {
+                                    await onAdminVerifyPlatformFee(m, false);
+                                  } finally {
+                                    setBusyFeeId(null);
+                                  }
+                                }}
+                                className="inline-flex items-center gap-1 rounded bg-emerald-600 px-2 py-1 text-[11px] font-semibold text-white hover:bg-emerald-700 disabled:opacity-50"
+                              >
+                                {busyFeeId === m.id ? (
+                                  <Loader2 className="h-3 w-3 animate-spin" />
+                                ) : (
+                                  <CheckCircle2 className="h-3 w-3" />
+                                )}
+                                ชำระแล้ว
+                              </button>
+                            )}
+                          </div>
+                        )}
                       </td>
                       <td className="px-4 py-3.5 text-xs">
                         <div className="flex flex-wrap gap-1.5">
@@ -245,6 +366,26 @@ export function AdminMilestonesTab({
           </table>
         </div>
       </section>
+
+      {lightboxUrl && (
+        <div
+          className="fixed inset-0 z-[70] flex items-center justify-center bg-black/85 p-4"
+          onClick={() => setLightboxUrl(null)}
+        >
+          <button
+            type="button"
+            onClick={() => setLightboxUrl(null)}
+            className="absolute right-4 top-4 rounded-full bg-white/15 p-2 text-white hover:bg-white/30"
+          >
+            <X className="h-6 w-6" />
+          </button>
+          <img
+            src={lightboxUrl}
+            alt="ขยายสลิปค่าธรรมเนียม"
+            className="max-h-[85vh] w-auto rounded-lg object-contain"
+          />
+        </div>
+      )}
     </div>
   );
 }

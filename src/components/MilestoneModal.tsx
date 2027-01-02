@@ -10,17 +10,29 @@ import {
   Info,
   Loader2,
   Lock,
+  QrCode,
   ShieldCheck,
   Star,
   Upload,
   X,
 } from 'lucide-react';
-import { JobPost, MilestoneFileRef, MilestoneRecord } from '../types';
+import { QRCodeSVG } from 'qrcode.react';
+import {
+  JobPost,
+  MilestoneFileRef,
+  MilestoneRecord,
+  PlatformPaymentSettings,
+} from '../types';
+import { buildPromptPayPayload } from '../utils/membership';
 import {
   MILESTONE_SAFETY_NOTICE,
+  PLATFORM_FEE_PROTECTION_NOTICE,
+  PLATFORM_FEE_STATUS_META,
   calculateMilestoneSplit,
+  calculatePlatformFee,
   getMilestoneSummaryLabel,
   isSafeStorageUrl,
+  resolveMilestonePlatformFee,
   uploadMilestoneFile,
 } from '../utils/milestones';
 import { formatThaiCurrency, formatThaiDate } from '../utils/storage';
@@ -58,6 +70,17 @@ export interface MilestoneModalProps {
     stage: 2 | 3,
     photos: MilestoneFileRef[],
     note: string
+  ) => Promise<boolean>;
+  platformPayment?: PlatformPaymentSettings | null;
+  onSubmitPlatformFeeSlip?: (
+    milestone: MilestoneRecord,
+    slip: MilestoneFileRef,
+    note: string
+  ) => Promise<boolean>;
+  onAdminVerifyPlatformFee?: (
+    milestone: MilestoneRecord,
+    alsoVerifyStage1?: boolean,
+    adminNote?: string
   ) => Promise<boolean>;
   onAdminVerifyStage: (
     milestone: MilestoneRecord,
@@ -128,6 +151,9 @@ export function MilestoneModal({
   onSubmitStageSlip,
   onTechConfirmStage1,
   onTechSubmitStagePhotos,
+  platformPayment = null,
+  onSubmitPlatformFeeSlip,
+  onAdminVerifyPlatformFee,
   onAdminVerifyStage,
   onOpenDispute,
   onAdminResolveDispute,
@@ -155,6 +181,7 @@ export function MilestoneModal({
   const [slipNote1, setSlipNote1] = useState('');
   const [slipNote2, setSlipNote2] = useState('');
   const [slipNote3, setSlipNote3] = useState('');
+  const [feeNoteInput, setFeeNoteInput] = useState('');
   const [stage2Note, setStage2Note] = useState(milestone?.stage2.techNote || '');
   const [stage3Note, setStage3Note] = useState(milestone?.stage3.warrantyNote || '');
   const [stage2PendingFiles, setStage2PendingFiles] = useState<MilestoneFileRef[]>([]);
@@ -166,6 +193,12 @@ export function MilestoneModal({
   const [disputeReason, setDisputeReason] = useState('');
 
   const splitPreview = calculateMilestoneSplit(Number(totalAmountInput) || 0);
+  const feePreview = calculatePlatformFee(splitPreview.totalAmount);
+  const activeFee = milestone ? resolveMilestonePlatformFee(milestone) : null;
+  const activeFeeQrPayload =
+    activeFee && activeFee.amount > 0 && platformPayment?.promptPayId
+      ? buildPromptPayPayload(platformPayment.promptPayId, activeFee.amount)
+      : null;
   const summary = milestone ? getMilestoneSummaryLabel(milestone) : null;
   const isCompleted =
     milestone?.overallStatus === 'completed' || milestone?.stage3.status === 'closed';
@@ -315,93 +348,321 @@ export function MilestoneModal({
                   แพลตฟอร์มไม่ได้รับพักเงินเอง ลูกค้าโอนเงินตรงเข้าบัญชีช่างทุกงวด และอัปโหลดหลักฐานให้แอดมินตรวจสอบ
                 </p>
 
-                {viewerRole === 'customer' || viewerRole === 'admin' ? (
-                  <div className="mt-4 space-y-4">
-                    <div>
-                      <label className="block text-xs font-semibold text-gray-700">
-                        มูลค่างานรวมที่ตกลงกัน (บาท)
-                      </label>
-                      <input
-                        type="number"
-                        min={1}
-                        step={1}
-                        value={totalAmountInput}
-                        onChange={(e) => setTotalAmountInput(e.target.value)}
-                        placeholder="เช่น 15000"
-                        className="mt-1.5 w-full rounded-lg border border-gray-300 bg-white px-3.5 py-2.5 text-sm font-semibold text-slate-900 tabular-nums focus:border-sky-600 focus:outline-none"
-                      />
-                    </div>
-                    <div className="grid grid-cols-3 gap-2.5 text-center">
-                      <div className="rounded-lg border border-gray-200 bg-white p-3">
-                        <p className="text-[11px] font-semibold text-gray-500">งวด 1 (30%)</p>
-                        <p className="mt-0.5 text-sm font-bold text-blue-900 tabular-nums">
-                          {formatThaiCurrency(splitPreview.stage1Amount)}
-                        </p>
-                      </div>
-                      <div className="rounded-lg border border-gray-200 bg-white p-3">
-                        <p className="text-[11px] font-semibold text-gray-500">งวด 2 (40%)</p>
-                        <p className="mt-0.5 text-sm font-bold text-blue-900 tabular-nums">
-                          {formatThaiCurrency(splitPreview.stage2Amount)}
-                        </p>
-                      </div>
-                      <div className="rounded-lg border border-gray-200 bg-white p-3">
-                        <p className="text-[11px] font-semibold text-gray-500">งวด 3 (30%)</p>
-                        <p className="mt-0.5 text-sm font-bold text-emerald-700 tabular-nums">
-                          {formatThaiCurrency(splitPreview.stage3Amount)}
-                        </p>
-                      </div>
-                    </div>
-                    <button
-                      type="button"
-                      disabled={busyKey === 'create' || splitPreview.totalAmount < 1}
-                      onClick={async () => {
-                        setErrorMsg('');
-                        setBusyKey('create');
-                        try {
-                          await onCreateMilestone({ job, totalAmount: splitPreview.totalAmount });
-                        } finally {
-                          setBusyKey(null);
-                        }
-                      }}
-                      className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-blue-900 px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-blue-800 disabled:opacity-50"
-                    >
-                      {busyKey === 'create' ? (
-                        <Loader2 className="h-4 w-4 animate-spin" />
-                      ) : (
-                        <ShieldCheck className="h-4 w-4" />
-                      )}
-                      เปิดระบบติดตามงาน 30/40/30
-                    </button>
+                <div className="mt-4 space-y-4">
+                  <div>
+                    <label className="block text-xs font-semibold text-gray-700">
+                      มูลค่างานรวมที่ตกลงกัน (บาท)
+                    </label>
+                    <input
+                      type="number"
+                      min={1}
+                      step={1}
+                      value={totalAmountInput}
+                      onChange={(e) => setTotalAmountInput(e.target.value)}
+                      placeholder="เช่น 15000"
+                      className="mt-1.5 w-full rounded-lg border border-gray-300 bg-white px-3.5 py-2.5 text-sm font-semibold text-slate-900 tabular-nums focus:border-sky-600 focus:outline-none"
+                    />
                   </div>
-                ) : (
-                  <p className="mt-3 rounded-lg border border-sky-200 bg-sky-50 px-3 py-2 text-xs text-sky-900">
-                    รอลูกค้าเปิดใบติดตามงานและระบุยอดตกลงรวม เพื่อเริ่มแนบหลักฐานงวดที่ 1 (30%)
+                  <div className="space-y-2 rounded-xl border border-gray-200 bg-white p-4 text-xs sm:text-sm">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-gray-600">งวดที่ 1 (30%)</span>
+                      <span className="font-bold text-blue-900 tabular-nums">
+                        {formatThaiCurrency(splitPreview.stage1Amount)}
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-gray-600">งวดที่ 2 (40%)</span>
+                      <span className="font-bold text-blue-900 tabular-nums">
+                        {formatThaiCurrency(splitPreview.stage2Amount)}
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-gray-600">งวดที่ 3 (30%)</span>
+                      <span className="font-bold text-emerald-700 tabular-nums">
+                        {formatThaiCurrency(splitPreview.stage3Amount)}
+                      </span>
+                    </div>
+                    <div className="border-t border-gray-200 pt-2.5">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="font-semibold text-slate-900">
+                          ค่าธรรมเนียมแพลตฟอร์ม (ช่างเป็นผู้ชำระ)
+                        </span>
+                        <div className="flex items-center gap-2">
+                          {feePreview.badgeText && (
+                            <span
+                              className={`rounded border px-1.5 py-0.5 text-[10px] font-bold ${
+                                feePreview.isExempt
+                                  ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
+                                  : 'border-sky-200 bg-sky-50 text-sky-900'
+                              }`}
+                            >
+                              {feePreview.badgeText}
+                            </span>
+                          )}
+                          <span className="font-extrabold text-slate-900 tabular-nums">
+                            {formatThaiCurrency(feePreview.amount)}
+                          </span>
+                        </div>
+                      </div>
+                      <p className="mt-1 text-[11px] text-gray-500">{feePreview.description}</p>
+                    </div>
+                  </div>
+                  <p className="rounded-lg border border-sky-200 bg-sky-50 px-3 py-2 text-[11px] leading-relaxed text-sky-950">
+                    {PLATFORM_FEE_PROTECTION_NOTICE}
                   </p>
-                )}
+                  <button
+                    type="button"
+                    disabled={busyKey === 'create' || splitPreview.totalAmount < 1}
+                    onClick={async () => {
+                      setErrorMsg('');
+                      setBusyKey('create');
+                      try {
+                        await onCreateMilestone({ job, totalAmount: splitPreview.totalAmount });
+                      } finally {
+                        setBusyKey(null);
+                      }
+                    }}
+                    className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-blue-900 px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-blue-800 disabled:opacity-50"
+                  >
+                    {busyKey === 'create' ? (
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                    ) : (
+                      <ShieldCheck className="h-4 w-4" />
+                    )}
+                    เปิดระบบติดตามงาน 30/40/30
+                  </button>
+                </div>
               </div>
             ) : (
               <>
-                {/* Split overview strip */}
-                <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+                {/* Split & Platform Fee overview strip */}
+                <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
                   <div className="rounded-xl border border-gray-200 bg-gray-50 p-3">
-                    <p className="text-[11px] font-semibold text-gray-500">งวด 1 · มัดจำเปิดงาน (30%)</p>
+                    <p className="text-[11px] font-semibold text-gray-500">งวด 1 · มัดจำ (30%)</p>
                     <p className="mt-0.5 text-base font-bold text-blue-900 tabular-nums">
                       {formatThaiCurrency(milestone.stage1Amount)}
                     </p>
                   </div>
                   <div className="rounded-xl border border-gray-200 bg-gray-50 p-3">
-                    <p className="text-[11px] font-semibold text-gray-500">งวด 2 · อุปกรณ์/หน้างาน (40%)</p>
+                    <p className="text-[11px] font-semibold text-gray-500">งวด 2 · หน้างาน (40%)</p>
                     <p className="mt-0.5 text-base font-bold text-blue-900 tabular-nums">
                       {formatThaiCurrency(milestone.stage2Amount)}
                     </p>
                   </div>
                   <div className="rounded-xl border border-gray-200 bg-gray-50 p-3">
-                    <p className="text-[11px] font-semibold text-gray-500">งวด 3 · ส่งมอบสมบูรณ์ (30%)</p>
+                    <p className="text-[11px] font-semibold text-gray-500">งวด 3 · ส่งมอบ (30%)</p>
                     <p className="mt-0.5 text-base font-bold text-emerald-700 tabular-nums">
                       {formatThaiCurrency(milestone.stage3Amount)}
                     </p>
                   </div>
+                  {activeFee && (
+                    <div className="rounded-xl border border-sky-200 bg-sky-50/70 p-3">
+                      <div className="flex flex-wrap items-center justify-between gap-1">
+                        <p className="text-[11px] font-semibold text-sky-900">ค่าธรรมเนียม (ช่าง)</p>
+                        <span
+                          className={`rounded border px-1.5 py-0.5 text-[10px] font-bold leading-none ${
+                            PLATFORM_FEE_STATUS_META[activeFee.status].badgeClass
+                          }`}
+                        >
+                          {PLATFORM_FEE_STATUS_META[activeFee.status].label}
+                        </span>
+                      </div>
+                      <p className="mt-0.5 text-base font-bold text-slate-900 tabular-nums">
+                        {activeFee.amount === 0 ? 'ฟรี' : formatThaiCurrency(activeFee.amount)}
+                      </p>
+                      {activeFee.calc.isCapped && (
+                        <p className="text-[10px] font-medium text-sky-800">เหมาจ่ายสูงสุด 1,500 บ.</p>
+                      )}
+                    </div>
+                  )}
                 </div>
+
+                {/* Protection & Level count policy notice */}
+                <p className="rounded-lg border border-sky-200 bg-sky-50/60 px-3.5 py-2.5 text-[11px] leading-relaxed text-sky-950">
+                  {PLATFORM_FEE_PROTECTION_NOTICE}
+                </p>
+
+                {/* Platform Fee Payment Card (when fee > 0) */}
+                {activeFee && activeFee.amount > 0 && (
+                  <div
+                    className={`rounded-xl border p-4 ${
+                      activeFee.status === 'paid'
+                        ? 'border-emerald-200 bg-emerald-50/40'
+                        : 'border-amber-300 bg-amber-50/40'
+                    }`}
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <h3 className="text-sm font-bold text-slate-900">
+                          ชำระค่าธรรมเนียมเปิดงาน (ช่างเป็นผู้ชำระ) ·{' '}
+                          <span className="tabular-nums text-blue-900">
+                            {formatThaiCurrency(activeFee.amount)}
+                          </span>
+                        </h3>
+                        <p className="text-[11px] text-gray-600">{activeFee.calc.description}</p>
+                      </div>
+                      <span
+                        className={`rounded border px-2 py-0.5 text-[11px] font-bold ${
+                          PLATFORM_FEE_STATUS_META[activeFee.status].badgeClass
+                        }`}
+                      >
+                        {PLATFORM_FEE_STATUS_META[activeFee.status].label}
+                      </span>
+                    </div>
+
+                    {/* Uploaded fee slip */}
+                    {milestone.platformFeeSlip && (
+                      <div className="mt-3 flex flex-wrap items-start gap-3">
+                        <FileThumbnail
+                          file={milestone.platformFeeSlip}
+                          onPreview={(url, label) => setLightbox({ url, label })}
+                        />
+                        <div className="space-y-0.5 text-xs text-gray-600">
+                          <p className="font-semibold text-slate-800">สลิปชำระค่าธรรมเนียมแพลตฟอร์ม</p>
+                          {milestone.platformFeeNote && <p>{milestone.platformFeeNote}</p>}
+                          {milestone.platformFeeSubmittedAt && (
+                            <p className="text-[11px] text-gray-500">
+                              ช่างส่งเมื่อ {formatThaiDate(milestone.platformFeeSubmittedAt)}
+                            </p>
+                          )}
+                          {milestone.platformFeeVerifiedAt && (
+                            <p className="text-[11px] font-medium text-emerald-700">
+                              แอดมินยืนยันชำระแล้ว ·{' '}
+                              {formatThaiDate(milestone.platformFeeVerifiedAt)}
+                            </p>
+                          )}
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Technician PromptPay QR + slip upload */}
+                    {viewerRole === 'technician' &&
+                      activeFee.status !== 'paid' &&
+                      onSubmitPlatformFeeSlip && (
+                        <div className="mt-3 grid grid-cols-1 gap-4 rounded-xl border border-amber-200 bg-white p-3.5 sm:grid-cols-[auto,1fr]">
+                          <div className="flex flex-col items-center justify-center rounded-lg border border-sky-200 bg-sky-50/50 p-3 text-center">
+                            <span className="inline-flex items-center gap-1 text-[11px] font-bold text-blue-900">
+                              <QrCode className="h-3.5 w-3.5" />
+                              PromptPay แพลตฟอร์ม
+                            </span>
+                            {activeFeeQrPayload ? (
+                              <div className="mt-2 rounded-lg border border-gray-200 bg-white p-2">
+                                <QRCodeSVG value={activeFeeQrPayload} size={120} level="M" />
+                              </div>
+                            ) : (
+                              <div className="mt-2 flex h-28 w-28 items-center justify-center rounded-lg border border-dashed border-gray-300 bg-white p-2 text-[10px] text-gray-500">
+                                แอดมินยังไม่ตั้งค่า PromptPay
+                              </div>
+                            )}
+                            {platformPayment?.promptPayId && (
+                              <p className="mt-1.5 text-[11px] font-semibold text-slate-800 tabular-nums">
+                                {platformPayment.promptPayId}
+                              </p>
+                            )}
+                            {platformPayment?.accountName && (
+                              <p className="text-[10px] text-gray-600">
+                                {platformPayment.accountName}
+                              </p>
+                            )}
+                          </div>
+                          <div className="flex flex-col justify-center space-y-2.5">
+                            <p className="text-xs text-gray-700">
+                              สแกน PromptPay ด้านซ้ายยอด{' '}
+                              <strong className="tabular-nums text-blue-900">
+                                {formatThaiCurrency(activeFee.amount)}
+                              </strong>{' '}
+                              แล้วอัปโหลดสลิปเพื่อให้แอดมินตรวจสอบพร้อมงวดที่ 1
+                            </p>
+                            <input
+                              type="text"
+                              value={feeNoteInput}
+                              onChange={(e) => setFeeNoteInput(e.target.value)}
+                              placeholder="หมายเหตุการโอน / เวลาโอน (ไม่บังคับ)"
+                              className="w-full rounded-lg border border-gray-300 px-3 py-1.5 text-xs focus:border-sky-600 focus:outline-none"
+                            />
+                            <label className="inline-flex w-fit cursor-pointer items-center gap-2 rounded-lg bg-blue-900 px-3.5 py-2 text-xs font-semibold text-white hover:bg-blue-800">
+                              {busyKey === 'fee-slip' ? (
+                                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                              ) : (
+                                <Upload className="h-3.5 w-3.5" />
+                              )}
+                              {milestone.platformFeeSlip
+                                ? 'อัปโหลดสลิปค่าธรรมเนียมใหม่'
+                                : 'อัปโหลดสลิปค่าธรรมเนียม'}
+                              <input
+                                type="file"
+                                accept="image/*,application/pdf"
+                                className="hidden"
+                                disabled={busyKey === 'fee-slip'}
+                                onChange={async (e) => {
+                                  const file = e.target.files?.[0];
+                                  e.target.value = '';
+                                  if (!file) return;
+                                  setErrorMsg('');
+                                  setBusyKey('fee-slip');
+                                  try {
+                                    const uploaded = await uploadMilestoneFile(
+                                      file,
+                                      milestone.jobId,
+                                      currentUserUid,
+                                      'platform_fee_slip'
+                                    );
+                                    const ok = await onSubmitPlatformFeeSlip(
+                                      milestone,
+                                      uploaded,
+                                      feeNoteInput.trim()
+                                    );
+                                    if (ok) setFeeNoteInput('');
+                                  } catch (err) {
+                                    const msg =
+                                      err instanceof Error
+                                        ? err.message
+                                        : 'ไม่สามารถอัปโหลดสลิปค่าธรรมเนียมได้';
+                                    setErrorMsg(msg);
+                                    onNotify?.(msg, 'warning');
+                                  } finally {
+                                    setBusyKey(null);
+                                  }
+                                }}
+                              />
+                            </label>
+                          </div>
+                        </div>
+                      )}
+
+                    {/* Admin verify platform fee button */}
+                    {viewerRole === 'admin' &&
+                      activeFee.status !== 'paid' &&
+                      onAdminVerifyPlatformFee && (
+                        <div className="mt-3">
+                          <button
+                            type="button"
+                            disabled={busyKey === 'verify-fee'}
+                            onClick={async () => {
+                              setBusyKey('verify-fee');
+                              try {
+                                await onAdminVerifyPlatformFee(
+                                  milestone,
+                                  false,
+                                  adminNoteInput.trim()
+                                );
+                              } finally {
+                                setBusyKey(null);
+                              }
+                            }}
+                            className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-50"
+                          >
+                            {busyKey === 'verify-fee' ? (
+                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                            ) : (
+                              <CheckCircle2 className="h-3.5 w-3.5" />
+                            )}
+                            ยืนยันค่าธรรมเนียมชำระแล้ว ({formatThaiCurrency(activeFee.amount)})
+                          </button>
+                        </div>
+                      )}
+                  </div>
+                )}
 
                 {/* Technician direct payout info */}
                 <div className="rounded-xl border border-sky-200 bg-sky-50/50 p-4">
@@ -686,26 +947,57 @@ export function MilestoneModal({
                             placeholder="หมายเหตุแอดมิน (ไม่บังคับ)"
                             className="w-full rounded-lg border border-gray-300 bg-white px-3 py-1.5 text-xs focus:border-sky-600 focus:outline-none"
                           />
-                          <button
-                            type="button"
-                            disabled={busyKey === 'verify-1'}
-                            onClick={async () => {
-                              setBusyKey('verify-1');
-                              try {
-                                await onAdminVerifyStage(milestone, 1, adminNoteInput.trim());
-                              } finally {
-                                setBusyKey(null);
-                              }
-                            }}
-                            className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-50"
-                          >
-                            {busyKey === 'verify-1' ? (
-                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                            ) : (
-                              <CheckCircle2 className="h-3.5 w-3.5" />
-                            )}
-                            แอดมินกดรับทราบงวดที่ 1 (ปลดล็อกงวด 2)
-                          </button>
+                          <div className="flex flex-wrap gap-2">
+                            <button
+                              type="button"
+                              disabled={busyKey === 'verify-1'}
+                              onClick={async () => {
+                                setBusyKey('verify-1');
+                                try {
+                                  await onAdminVerifyStage(milestone, 1, adminNoteInput.trim());
+                                } finally {
+                                  setBusyKey(null);
+                                }
+                              }}
+                              className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-50"
+                            >
+                              {busyKey === 'verify-1' ? (
+                                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                              ) : (
+                                <CheckCircle2 className="h-3.5 w-3.5" />
+                              )}
+                              แอดมินกดรับทราบงวดที่ 1 (ปลดล็อกงวด 2)
+                            </button>
+                            {activeFee &&
+                              activeFee.amount > 0 &&
+                              activeFee.status !== 'paid' &&
+                              onAdminVerifyPlatformFee && (
+                                <button
+                                  type="button"
+                                  disabled={busyKey === 'verify-1-and-fee'}
+                                  onClick={async () => {
+                                    setBusyKey('verify-1-and-fee');
+                                    try {
+                                      await onAdminVerifyPlatformFee(
+                                        milestone,
+                                        true,
+                                        adminNoteInput.trim()
+                                      );
+                                    } finally {
+                                      setBusyKey(null);
+                                    }
+                                  }}
+                                  className="inline-flex items-center gap-1.5 rounded-lg bg-blue-900 px-3.5 py-2 text-xs font-semibold text-white hover:bg-blue-800 disabled:opacity-50"
+                                >
+                                  {busyKey === 'verify-1-and-fee' ? (
+                                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                                  ) : (
+                                    <CheckCircle2 className="h-3.5 w-3.5" />
+                                  )}
+                                  รับทราบงวด 1 + ยืนยันค่าธรรมเนียมแล้ว
+                                </button>
+                              )}
+                          </div>
                         </div>
                       )}
                     </div>

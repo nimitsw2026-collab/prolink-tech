@@ -62,7 +62,7 @@ import {
   UserRole,
 } from './types';
 import { calculateEscrowSplit } from './utils/escrow';
-import { calculateMilestoneSplit } from './utils/milestones';
+import { calculateMilestoneSplit, calculatePlatformFee } from './utils/milestones';
 import type { ReviewModalTarget } from './components/ReviewModal';
 import type { EscrowViewerRole } from './components/EscrowModal';
 import type { MilestoneViewerRole } from './components/MilestoneModal';
@@ -2115,10 +2115,6 @@ export default function App() {
   }): Promise<boolean> => {
     if (!user) return false;
     const { job } = payload;
-    if (!isAdmin && job.customerUid !== user.uid) {
-      showToast('คุณสามารถเปิดใบติดตามงานได้เฉพาะงานของคุณเองเท่านั้น', 'warning');
-      return false;
-    }
     if (!job.selectedTechnicianId || !job.selectedTechnicianName) {
       showToast('กรุณาเลือกช่างสำหรับงานนี้ก่อนเปิดติดตามงวดงาน', 'info');
       return false;
@@ -2126,8 +2122,15 @@ export default function App() {
     const tech = technicians.find((t) => t.id === job.selectedTechnicianId);
     const appMatch = applications.find((a) => a.id === job.selectedApplicationId);
     const techOwnerUid = tech?.ownerUid || appMatch?.applicantUid || '';
+    const canCreate =
+      isAdmin || job.customerUid === user.uid || (Boolean(techOwnerUid) && techOwnerUid === user.uid);
+    if (!canCreate) {
+      showToast('คุณสามารถเปิดใบติดตามงานได้เฉพาะงานที่คุณเกี่ยวข้องเท่านั้น', 'warning');
+      return false;
+    }
     const split = calculateMilestoneSplit(payload.totalAmount);
     if (split.totalAmount < 1) return false;
+    const feeCalc = calculatePlatformFee(split.totalAmount);
     const nowIso = new Date().toISOString();
 
     const res = await runWithLock(`createMilestone:${job.id}`, async () => {
@@ -2144,6 +2147,8 @@ export default function App() {
           stage1Amount: split.stage1Amount,
           stage2Amount: split.stage2Amount,
           stage3Amount: split.stage3Amount,
+          platformFee: feeCalc.amount,
+          platformFeeStatus: feeCalc.status,
           stage1: { status: 'pending_slip' },
           stage2: { status: 'locked', sitePhotos: [] },
           stage3: { status: 'locked', completionPhotos: [] },
@@ -2152,11 +2157,92 @@ export default function App() {
           updatedAt: nowIso,
         };
         await setDoc(doc(db, 'milestones', job.id), stripUndefined(record));
-        showToast('เปิดใบติดตามงาน 30/40/30 เรียบร้อยแล้ว สามารถแนบสลิปงวดที่ 1 (30%) ได้เลย');
+        showToast(
+          feeCalc.isExempt
+            ? 'เปิดใบติดตามงาน 30/40/30 เรียบร้อยแล้ว (ฟรีค่าธรรมเนียมแพลตฟอร์ม)'
+            : `เปิดใบติดตามงาน 30/40/30 เรียบร้อยแล้ว ค่าธรรมเนียมเปิดงาน ${feeCalc.amount.toLocaleString('th-TH')} บาท`
+        );
         return true;
       } catch (err) {
         console.error('Error creating milestone:', err);
         showToast(getMilestoneErrorText(err, 'ไม่สามารถเปิดใบติดตามงานได้'), 'warning');
+        return false;
+      }
+    });
+    return Boolean(res);
+  };
+
+  const handleSubmitPlatformFeeSlip = async (
+    milestone: MilestoneRecord,
+    slip: MilestoneFileRef,
+    note: string
+  ): Promise<boolean> => {
+    if (!user) return false;
+    if (!isAdmin && milestone.technicianOwnerUid !== user.uid) return false;
+    const nowIso = new Date().toISOString();
+    const res = await runWithLock(`milestoneFeeSlip:${milestone.id}`, async () => {
+      try {
+        await updateDoc(doc(db, 'milestones', milestone.id), {
+          platformFeeSlip: stripUndefined(slip as unknown as Record<string, unknown>),
+          platformFeeNote: note,
+          platformFeeStatus: 'pending',
+          platformFeeSubmittedAt: nowIso,
+          updatedAt: nowIso,
+        });
+        showToast('ส่งสลิปชำระค่าธรรมเนียมแพลตฟอร์มเรียบร้อยแล้ว รอแอดมินตรวจสอบ');
+        return true;
+      } catch (err) {
+        console.error('Error submitting platform fee slip:', err);
+        showToast(getMilestoneErrorText(err, 'ไม่สามารถส่งสลิปค่าธรรมเนียมได้'), 'warning');
+        return false;
+      }
+    });
+    return Boolean(res);
+  };
+
+  const handleAdminVerifyPlatformFee = async (
+    milestone: MilestoneRecord,
+    alsoVerifyStage1 = false,
+    adminNote = ''
+  ): Promise<boolean> => {
+    if (!isAdmin || !user) return false;
+    const nowIso = new Date().toISOString();
+    const res = await runWithLock(`milestoneVerifyFee:${milestone.id}`, async () => {
+      try {
+        const updatePayload: Record<string, unknown> = {
+          platformFeeStatus: 'paid',
+          platformFeeVerifiedAt: nowIso,
+          platformFeeVerifiedByEmail: user.email || ADMIN_EMAIL,
+          updatedAt: nowIso,
+        };
+        if (adminNote) {
+          updatePayload.adminNote = adminNote;
+        }
+        if (alsoVerifyStage1) {
+          updatePayload.stage1 = stripUndefined({
+            ...milestone.stage1,
+            status: 'verified',
+            adminVerifiedAt: nowIso,
+            adminVerifiedByEmail: user.email || ADMIN_EMAIL,
+          });
+          updatePayload.stage2 = stripUndefined({
+            ...milestone.stage2,
+            status:
+              milestone.stage2.status === 'locked'
+                ? 'pending_site_photo'
+                : milestone.stage2.status,
+          });
+        }
+        await updateDoc(doc(db, 'milestones', milestone.id), updatePayload);
+        showToast(
+          alsoVerifyStage1
+            ? 'รับทราบงวดที่ 1 และยืนยันชำระค่าธรรมเนียมแพลตฟอร์มเรียบร้อยแล้ว'
+            : 'ยืนยันชำระค่าธรรมเนียมแพลตฟอร์มเรียบร้อยแล้ว'
+        );
+        return true;
+      } catch (err) {
+        console.error('Error verifying platform fee:', err);
+        showToast(getMilestoneErrorText(err, 'ไม่สามารถยืนยันค่าธรรมเนียมได้'), 'warning');
         return false;
       }
     });
@@ -2844,15 +2930,12 @@ export default function App() {
               missingNewCategorySampleCount={missingNewCategorySamples.length}
               onAddSampleNewCategoryTechs={handleAddSampleNewCategoryTechs}
               analyticsSummary={analyticsSummary}
-              escrowPayments={escrowPayments}
-              escrowSettings={escrowSettings}
-              onSaveEscrowSettings={handleSaveEscrowSettings}
-              onOpenEscrow={handleOpenEscrow}
               kycSubmissions={kycSubmissions}
               onApproveKyc={handleApproveKyc}
               onRejectKyc={handleRejectKyc}
               milestones={milestones}
               onOpenMilestone={handleOpenMilestone}
+              onAdminVerifyPlatformFee={handleAdminVerifyPlatformFee}
               membershipOrders={membershipOrders}
               platformPayment={platformPayment}
               onSavePlatformPayment={handleSavePlatformPayment}
@@ -2979,6 +3062,9 @@ export default function App() {
               onSubmitStageSlip={handleSubmitMilestoneSlip}
               onTechConfirmStage1={handleTechConfirmMilestoneStage1}
               onTechSubmitStagePhotos={handleTechSubmitMilestonePhotos}
+              platformPayment={platformPayment}
+              onSubmitPlatformFeeSlip={handleSubmitPlatformFeeSlip}
+              onAdminVerifyPlatformFee={handleAdminVerifyPlatformFee}
               onAdminVerifyStage={handleAdminVerifyMilestoneStage}
               onOpenDispute={handleOpenMilestoneDispute}
               onAdminResolveDispute={handleAdminResolveMilestoneDispute}

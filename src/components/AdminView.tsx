@@ -32,8 +32,6 @@ import {
 } from '../data/levels';
 import {
   ApprovalStatus,
-  EscrowPayment,
-  EscrowSettings,
   JobApplication,
   JobPost,
   KycSubmission,
@@ -47,7 +45,6 @@ import {
 import { AdminAnalyticsSummary } from '../utils/analytics';
 import { isMilestoneAwaitingAdmin } from '../utils/milestones';
 import { formatThaiCurrency, formatThaiDate } from '../utils/storage';
-import { AdminEscrowSection } from './AdminEscrowSection';
 import { AdminKycPanel } from './AdminKycPanel';
 import { AdminMembershipsTab } from './AdminMembershipsTab';
 import { AdminMilestonesTab } from './AdminMilestonesTab';
@@ -69,15 +66,16 @@ interface AdminViewProps {
   missingNewCategorySampleCount?: number;
   onAddSampleNewCategoryTechs?: () => Promise<void>;
   analyticsSummary?: AdminAnalyticsSummary | null;
-  escrowPayments?: EscrowPayment[];
-  escrowSettings?: EscrowSettings | null;
-  onSaveEscrowSettings?: (settings: Omit<EscrowSettings, 'updatedAt'>) => Promise<boolean>;
-  onOpenEscrow?: (job: JobPost) => void;
   kycSubmissions?: KycSubmission[];
   onApproveKyc?: (submission: KycSubmission) => Promise<boolean>;
   onRejectKyc?: (submission: KycSubmission, reason: string) => Promise<boolean>;
   milestones?: MilestoneRecord[];
   onOpenMilestone?: (job: JobPost) => void;
+  onAdminVerifyPlatformFee?: (
+    milestone: MilestoneRecord,
+    alsoVerifyStage1?: boolean,
+    adminNote?: string
+  ) => Promise<boolean>;
   membershipOrders?: MembershipOrder[];
   platformPayment?: PlatformPaymentSettings | null;
   onSavePlatformPayment?: (
@@ -112,15 +110,12 @@ export function AdminView({
   missingNewCategorySampleCount = 0,
   onAddSampleNewCategoryTechs,
   analyticsSummary = null,
-  escrowPayments = [],
-  escrowSettings = null,
-  onSaveEscrowSettings,
-  onOpenEscrow,
   kycSubmissions = [],
   onApproveKyc,
   onRejectKyc,
   milestones = [],
   onOpenMilestone,
+  onAdminVerifyPlatformFee,
   membershipOrders = [],
   platformPayment = null,
   onSavePlatformPayment,
@@ -271,6 +266,7 @@ export function AdminView({
           milestones={milestones}
           jobs={jobs}
           onOpenMilestone={onOpenMilestone}
+          onAdminVerifyPlatformFee={onAdminVerifyPlatformFee}
         />
       )}
 
@@ -657,16 +653,6 @@ export function AdminView({
           submissions={kycSubmissions}
           onApprove={onApproveKyc}
           onReject={onRejectKyc}
-        />
-      )}
-
-      {onSaveEscrowSettings && onOpenEscrow && (
-        <AdminEscrowSection
-          escrowPayments={escrowPayments}
-          escrowSettings={escrowSettings}
-          jobs={jobs}
-          onSaveSettings={onSaveEscrowSettings}
-          onOpenEscrow={onOpenEscrow}
         />
       )}
 

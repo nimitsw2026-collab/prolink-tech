@@ -269,6 +269,8 @@ export type MilestoneStage3Status =
 
 export type MilestoneOverallStatus = 'in_progress' | 'disputed' | 'completed';
 
+export type PlatformFeeStatus = 'exempt' | 'pending' | 'paid';
+
 export interface MilestoneFileRef {
   url: string;
   path: string;
@@ -289,6 +291,14 @@ export interface MilestoneRecord {
   stage1Amount: number; // 30%
   stage2Amount: number; // 40%
   stage3Amount: number; // 30%
+  // Platform fee paid by technician
+  platformFee?: number;
+  platformFeeStatus?: PlatformFeeStatus;
+  platformFeeSlip?: MilestoneFileRef;
+  platformFeeNote?: string;
+  platformFeeSubmittedAt?: string;
+  platformFeeVerifiedAt?: string;
+  platformFeeVerifiedByEmail?: string;
   // Technician direct payout info (customer transfers directly to tech)
   techBankName?: string;
   techBankAccountName?: string;
